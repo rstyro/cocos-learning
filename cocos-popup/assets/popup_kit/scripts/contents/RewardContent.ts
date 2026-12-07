@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Prefab, instantiate, Label } from 'cc';
+import { _decorator, Component, Node, Prefab, instantiate, Label, Layout } from 'cc';
 import { PopupContentBase } from '../core/PopupContentBase';
 const { ccclass, property } = _decorator;
 
@@ -37,5 +37,14 @@ export class RewardContent extends PopupContentBase {
                 if (lb) lb.string = `${r.name}×${r.count}`;
             }
         });
+        // 格子是这一帧新加的，先让 grid 的 Layout 排一遍，父级才量得到真实高度
+        this.grid.getComponent(Layout)?.updateLayout();
+        this.node.getComponent(Layout)?.updateLayout();
+    }
+
+    /** 高度由格子行数决定：先排 grid，再交给基类读根节点高度。 */
+    getPreferredHeight(): number {
+        this.grid?.getComponent(Layout)?.updateLayout();
+        return super.getPreferredHeight();
     }
 }

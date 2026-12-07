@@ -206,7 +206,7 @@ export class PopupManager {
         return this.open({
             title, contentText, layer: PopupLayer.Popup,
             actions: 'none', showClose: true, clickToClose: true,
-            scroll: true, // 视窗高度沿用 ContentRoot 原高度（336）
+            scroll: true, // 内容超上限(640)才裁切滚动，正常短文案面板会自动收矮
             ...opts,
         });
     }

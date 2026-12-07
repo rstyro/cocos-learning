@@ -1,4 +1,4 @@
-import { _decorator, Component } from 'cc';
+import { _decorator, Component, Layout, UITransform } from 'cc';
 const { ccclass } = _decorator;
 
 /**
@@ -29,4 +29,17 @@ export abstract class PopupContentBase extends Component {
      * 用于内容自己的图标/字体等需要按皮肤切换的资源。
      */
     applySkin?(skin: any): void;
+
+    /**
+     * 内容偏好的高度（像素），壳拿它来决定面板多高。
+     *
+     * 默认实现读节点自身的 `UITransform` 高度；读之前先强制 `Layout` 排一遍，
+     * 这样"刚生成完 N 个格子、本帧还没渲染"的内容也能量到真实高度。
+     * 内容高度是算出来的（不是 Layout 撑出来的）时，覆写本方法直接返回计算值更稳，
+     * 参见 `RewardContent` 与 `ConfirmContent`。
+     */
+    getPreferredHeight(): number {
+        this.node.getComponent(Layout)?.updateLayout();
+        return this.node.getComponent(UITransform)?.contentSize.height ?? 0;
+    }
 }

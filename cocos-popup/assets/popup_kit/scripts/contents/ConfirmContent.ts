@@ -35,4 +35,13 @@ export class ConfirmContent extends PopupContentBase {
             .then((sf) => { if (this.icon?.isValid) this.icon.spriteFrame = sf; })
             .catch(() => { /* 图标缺失不致命，忽略 */ });
     }
+
+    /**
+     * 正文是 `RESIZE_HEIGHT` 的 Label，高度要等它排完版才知道。
+     * 这里先强制它同步排版，再让基类按 Layout 结果算根节点高度。
+     */
+    getPreferredHeight(): number {
+        this.lbl?.updateRenderData(true);
+        return super.getPreferredHeight();
+    }
 }

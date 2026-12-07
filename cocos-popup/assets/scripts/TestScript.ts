@@ -8,11 +8,6 @@ const HELP_TEXT = `· 移动：WASD 或方向键
 · 技能1：J
 · 技能2：K
 · 技能3：L
-· 技能3：L
-· 技能3：L
-· 技能3：L
-· 技能3：L
-· 技能3：LL
 · 背包：B 键，点击道具查看详情
 · 存档：每通过一关自动保存，异常退出回到最近存档点
 
@@ -29,10 +24,17 @@ const REWARD_ITEMS = [
     { id: 1001, name: '金币', count: 50 },
     { id: 1001, name: '金币', count: 50 },
     { id: 1002, name: '强化石', count: 12 },
+    { id: 1002, name: '强化石', count: 12 },
     { id: 1003, name: '体力药剂', count: 3 },
+    { id: 1003, name: '体力药剂', count: 3 },
+    { id: 1004, name: '限定皮肤「雪夜」', count: 1 },
     { id: 1004, name: '限定皮肤「雪夜」', count: 1 },
 ];
 
+
+/**
+ * 测试按钮示例的脚本
+ */
 @ccclass('TestScript')
 export class TestScript extends Component {
     /** 弹框壳 Prefab：assets/popup_kit/prefabs/PopupDialog.prefab */

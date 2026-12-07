@@ -1,7 +1,7 @@
 import {
     _decorator, Component, Node, Sprite, Label, Button, UITransform,
     instantiate, tween, Vec3, UIOpacity, Font, AudioSource,
-    AudioClip, Layers, ScrollView, Mask, isValid,
+    AudioClip, Layers, ScrollView, Mask, Widget, Layout, isValid,
 } from 'cc';
 import { PopupSkin, PopupSkinData, ButtonSkinSet } from '../skin/PopupSkin';
 import { PopupContentBase } from './PopupContentBase';
@@ -70,12 +70,29 @@ export class PopupDialog extends Component {
     private contentComp: PopupContentBase | null = null;
     private audio: AudioSource | null = null;
     private clips: Record<string, AudioClip | null> = {};
+    /** 本帧是否存在底部按钮栏（决定面板底部的留白高度，影响自动高度） */
+    private _hasActions = false;
     /** 关闭完成后的回调，由 PopupManager 注入，用于出栈 + 触发排队 */
     private _onClosed: ((result?: any) => void) | null = null;
-    /** ContentRoot 的初始尺寸，切回普通模式时用于还原 */
+    /** ContentRoot 初始尺寸快照（每次 open 抓一次）；面板高度是算出来的，实际只用到 .x 当正文排版基准 */
     private _baseContentSize = new Vec3();
     /** 防止动画期间重复触发关闭 */
     private _busy = false;
+
+    /** 标题条高度（含标题上方的留白） */
+    private static readonly TITLE_H = 88;
+    /** 内容区左右留白，面板宽 600 - 28*2 = 544 */
+    private static readonly CONTENT_SIDE = 28;
+    /** 内容区最小高度：再短的内容也保留这个高度，避免出现「一条缝」的弹框 */
+    private static readonly CONTENT_MIN_H = 120;
+    /** 内容区最大高度：超过这个高度才开始滚动（720×1280 下留出上下安全区） */
+    private static readonly CONTENT_MAX_H = 640;
+    /** 有按钮栏时的底部块：68 按钮 + 24 边距 + 4 间隙 */
+    private static readonly BOTTOM_WITH_BAR = 96;
+    /** 无按钮栏时的底部留白 */
+    private static readonly BOTTOM_NO_BAR = 28;
+    /** 正文上下内边距，与 content 上 Layout 的 paddingTop/Bottom 保持一致 */
+    private static readonly TEXT_PAD_Y = 18;
 
     /**
      * 打开弹框。由 PopupManager 调用，业务侧一般不直接调。
@@ -99,24 +116,29 @@ export class PopupDialog extends Component {
         this.lblTitle.string = opts.title ?? '';
         this.btnClose.active = opts.showClose !== false;
 
-        // —— 开关 2：内容区（普通 / 滚动）——
-        this.mountContent(opts);
+        // 按钮栏先定好（面板底部留白取决于有没有按钮栏，必须早于内容挂载）
+        const acts = normalizeActions(opts.actions);
+        this._hasActions = acts.length > 0;
+        this.applyActions(acts);
 
-        // —— 开关 3：底部按钮栏（0/1/2 个按钮）——
-        this.applyActions(normalizeActions(opts.actions));
-
-        // —— 开关 4：遮罩点击 ——
+        // —— 开关 3：遮罩点击 ——
         const maskComp = this.mask.getComponent('PopupMask') as any;
         maskComp?.init(() => this.close(), opts.clickToClose ?? false);
         const mSprite = this.mask.getComponent(Sprite)!;
         mSprite.color = hexColor(this.skin.mask.color, opts.maskAlpha ?? this.skin.mask.alpha);
 
-        // —— 进场动画 + 打开音效 ——
-        this.node.active = true;
-        this.playClip('open');
+        // —— 进场前先把节点亮起来（隐藏态下 Label 不会排版，量不到正文高度）——
+        //    面板此刻已套好皮肤、透明度置 0，不会露馅
         this.panel.setScale(new Vec3(0.6, 0.6, 1));
         const op = this.panel.getComponent(UIOpacity) ?? this.panel.addComponent(UIOpacity);
         op.opacity = 0;
+        this.node.active = true;
+
+        // —— 开关 2：内容区（普通 / 滚动）+ 按内容自动算面板高度 ——
+        this.mountContent(opts);
+
+        // —— 进场动画 + 打开音效 ——
+        this.playClip('open');
         tween(op).to(0.18, { opacity: 255 }).start();
         tween(this.panel)
             .to(0.18, { scale: new Vec3(1.05, 1.05, 1) }, { easing: 'backOut' })
@@ -223,22 +245,17 @@ export class PopupDialog extends Component {
      */
     private mountContent(opts: PopupOpenOpts) {
         const sc = normalizeScroll(opts.scroll);
-        this.scrollRoot.active = sc.enabled;
-        this.plainRoot.active = !sc.enabled;
+        let useScroll = sc.enabled; // 内容超上限时会自动升级成滚动模式
+        this.scrollRoot.active = useScroll;
+        this.plainRoot.active = !useScroll;
 
-        const rootUt = this.contentRoot.getComponent(UITransform)!;
-        if (sc.enabled) {
-            // 滚动模式：给 ContentRoot 固定视窗高度，view 靠 Widget 撑满它
-            rootUt.setContentSize(this._baseContentSize.x, sc.viewHeight || this._baseContentSize.y);
-        } else {
-            rootUt.setContentSize(this._baseContentSize.x, this._baseContentSize.y);
-        }
-
-        const host = sc.enabled ? this.scrollContent : this.plainRoot;
+        const host = useScroll ? this.scrollContent : this.plainRoot;
         // v1 隐患：removeAllChildren 是延迟销毁，先移除再 instantiate 避免同帧重叠
         host.removeAllChildren();
         this.contentComp = null;
 
+        // ① 先量内容自然高度（不夹取）
+        let naturalH = 0;
         if (opts.contentPrefab) {
             // 自定义内容 Prefab：实例化后挂到宿主节点
             const node = instantiate(opts.contentPrefab);
@@ -248,12 +265,40 @@ export class PopupDialog extends Component {
             this.contentComp?.init(opts.params);
             // 皮肤就绪后回调内容自己的换肤钩子（如 ConfirmContent 加载 icon）
             if (this.skin) this.contentComp?.applySkin?.(this.skin);
+            // 内容自己报高度（基类默认读 Layout 算完后的节点高度）。
+            // 报的是内容自身高度，不含宿主 Layout 的上下留白（content 上 Layout 各 18），
+            // 这里补齐，否则面板会比正文矮 36px，正文底部恰好压在裁剪线上。
+            const ownH = this.contentComp?.getPreferredHeight?.()
+                ?? node.getComponent(UITransform)?.contentSize.height
+                ?? 0;
+            naturalH = ownH + PopupDialog.TEXT_PAD_Y * 2;
         } else if (opts.contentText != null && this.skin) {
-            // 纯文本：动态建 Label，走 RESIZE_HEIGHT 自适应高度
-            this.renderText(host, opts.contentText);
+            // 纯文本：动态建 Label，RESIZE_HEIGHT 量出真实高度
+            naturalH = this.renderText(host, opts.contentText) + PopupDialog.TEXT_PAD_Y * 2;
         }
 
-        if (sc.enabled) {
+        // ② 夹在上下限之间：短内容收高，长内容封顶后交给 ScrollView
+        //    scroll.viewHeight 传了值就当本次上限用（比默认 640 更严格时生效）
+        const maxH = Math.max(sc.viewHeight > 0 ? sc.viewHeight : PopupDialog.CONTENT_MAX_H, PopupDialog.CONTENT_MIN_H);
+        const contentH = Math.min(Math.max(naturalH, PopupDialog.CONTENT_MIN_H), maxH);
+
+        // ③ 内容超过上限却没过滚动开关：自动升级为滚动，避免正文漏出底板
+        if (!useScroll && naturalH > contentH + 0.5) {
+            useScroll = true;
+            this.scrollRoot.active = true;
+            this.plainRoot.active = false;
+            const mounted = host.children[0]; // 刚挂上去的那份内容
+            if (mounted) {
+                mounted.parent = this.scrollContent;
+                // 新宿主上有 Layout，先排一遍，避免第一帧内容还停在居中位置
+                this.scrollContent.getComponent(Layout)?.updateLayout();
+            }
+        }
+
+        // ④ 按内容高度重排面板（标题条贴顶、按钮栏贴底、内容区居中）
+        this.resizeByContent(contentH);
+
+        if (useScroll) {
             // 滚动手感开关。注意 3.8 里回弹属性叫 elastic，不是 bounce
             this.scrollView.inertia = sc.inertia !== false;
             this.scrollView.elastic = sc.bounce !== false;
@@ -262,41 +307,112 @@ export class PopupDialog extends Component {
             // ② 重算 view 的裁剪区，否则文字会顶出内容底板。
             this.scheduleOnce(() => {
                 if (!isValid(this.node)) return; // 异步回调里节点可能已销毁
+                if (!isValid(this.scrollView, true)) return;
                 this.scrollView.content = this.scrollContent;
                 this.refreshClip();
+            }, 0);
+        } else {
+            // 普通模式没有裁剪，但底板尺寸变了，同样补一次（幂等）
+            this.scheduleOnce(() => {
+                if (isValid(this.node)) this.refreshClip();
             }, 0);
         }
     }
 
     /**
-     * 纯文本内容渲染。
+     * 按内容区高度重排整个壳。
+     *
+     * 面板高度 = 标题条(88) + 内容区 + 底部块(有按钮 96 / 无按钮 28)，
+     * 面板保持垂直居中，所以上下留白随内容对称增减。
+     * 内容区、底板、两个宿主、滚动视窗按"四边 0"的关系一起跟随，
+     * **Prefab 不用改**——只要 Widget 的 top/bottom 与这里的常量一致。
+     * @param contentH 已夹过上下限的内容区高度
+     */
+    private resizeByContent(contentH: number) {
+        const bottom = this._hasActions ? PopupDialog.BOTTOM_WITH_BAR : PopupDialog.BOTTOM_NO_BAR;
+        const panelUt = this.panel.getComponent(UITransform)!;
+        const width = panelUt.contentSize.width || 600;
+        const height = PopupDialog.TITLE_H + contentH + bottom;
+        panelUt.setContentSize(width, height);
+
+        // 标题条贴顶
+        const titleBar = this.panel.getChildByName('TitleBar');
+        if (titleBar) {
+            titleBar.getComponent(UITransform)?.setContentSize(width, PopupDialog.TITLE_H);
+            titleBar.setPosition(0, height / 2 - PopupDialog.TITLE_H / 2, 0);
+        }
+
+        // 内容区：顶边距 88、底边距 bottom，垂直位置由两边间距推出
+        const contentW = width - PopupDialog.CONTENT_SIDE * 2;
+        this.contentRoot.getComponent(UITransform)!.setContentSize(contentW, contentH);
+        this.contentRoot.setPosition(0, bottom / 2 - PopupDialog.TITLE_H / 2, 0);
+        // 同步 Widget 的 bottom，否则下一帧 Widget 会把内容区拉回 Prefab 里写的 96
+        const cWidget = this.contentRoot.getComponent(Widget);
+        if (cWidget) {
+            cWidget.bottom = bottom;
+            cWidget.updateAlignment();
+        }
+
+        // 内容区内部四边 0 的节点：底板 / 两个宿主 / 滚动视窗
+        const stretched = [
+            this.contentBgSprite?.node,
+            this.plainRoot,
+            this.scrollRoot,
+            this.scrollView?.node,
+            this.scrollContent?.parent, // view
+        ];
+        stretched.forEach((n) => {
+            if (!n || !isValid(n, true)) return;
+            n.getComponent(UITransform)?.setContentSize(contentW, contentH);
+            n.setPosition(0, 0, 0);
+        });
+
+        // 滚动内容锚点在顶边(0.5,1)，位置要跟着视窗高度走，
+        // 否则视窗变矮后内容会整体往下掉（ScrollView 下一次拖动才纠正回来）
+        if (this.scrollContent && isValid(this.scrollContent, true)) {
+            this.scrollContent.setPosition(0, contentH / 2, 0);
+        }
+
+        // 按钮栏贴底：下边距 24，按钮高 68
+        const barUt = this.buttonBar.getComponent(UITransform);
+        if (barUt) {
+            barUt.setContentSize(width - 80, barUt.contentSize.height);
+            this.buttonBar.setPosition(0, -height / 2 + 24 + barUt.contentSize.height / 2, 0);
+        }
+    }
+
+    /**
+     * 纯文本内容渲染，返回量出来的正文高度。
      *
      * 文本框宽度固定（内容区宽 − 40），高度用 `RESIZE_HEIGHT` 随文本增长，
      * 字号保持皮肤配置不变；超出内容区的部分由滚动态的 `view` 裁剪，靠 ScrollView 拖动查看。
-     * 这样长文案不会缩字号，阅读观感稳定。
+     * 量高度调了 `updateRenderData(true)`，是为了让 Label 当场算出节点高度，
+     * 而不是等下一帧渲染——否则面板会先按旧高度排一次、再跳一次。
      */
-    private renderText(host: Node, text: string) {
+    private renderText(host: Node, text: string): number {
         const node = new Node('TextContent');
         node.layer = Layers.Enum.UI_2D;
         const ut = node.addComponent(UITransform);
         const label = node.addComponent(Label);
 
-        // 内容区尺寸：用壳的原始内容区尺寸（而不是运行期被 viewHeight 改过的 ContentRoot），
-        // 保证正文和内容底板始终是同一个宽度基准
-        const areaUt = this.contentRoot?.getComponent(UITransform) ?? host.getComponent(UITransform);
-        const baseW = this._baseContentSize.x || areaUt?.contentSize.width || 0;
+        // 宽度基准用壳的原始内容区宽度，不受每次重排影响
+        const baseW = this._baseContentSize.x || this.contentRoot.getComponent(UITransform)!.contentSize.width;
         const padX = 20; // 左右内边距，让正文离底板边缘留出呼吸位
+        const width = Math.max(1, baseW - padX * 2);
 
-        label.string = text;
         label.overflow = Label.Overflow.RESIZE_HEIGHT; // 宽度固定，高度跟文本走
         label.fontSize = this.skin!.content.fontSize;
         label.lineHeight = Math.round(this.skin!.content.fontSize * 1.4);
         label.color = hexColor(this.skin!.content.textColor);
         label.horizontalAlign = Label.HorizontalAlign.LEFT;
         label.verticalAlign = Label.VerticalAlign.TOP;
+        label.string = text;
 
         node.parent = host;
-        ut.setContentSize(Math.max(1, baseW - padX * 2), label.lineHeight * 2);
+        ut.setContentSize(width, label.lineHeight);
+        // 强制同步排版，让 RESIZE_HEIGHT 立刻把真实高度写回 UITransform
+        label.updateRenderData(true);
+        return ut.contentSize.height;
     }
 
     /**
