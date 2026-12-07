@@ -1,4 +1,4 @@
-import { Node, Prefab, instantiate, director, game, resources, warn } from 'cc';
+import { Node, Prefab, instantiate, director, resources, warn, UITransform, Layers, view } from 'cc';
 import { PopupDialog } from './PopupDialog';
 import { PopupLayer, LAYER_ORDER, EXCLUSIVE_LAYERS } from './PopupLayer';
 import { PopupOpenOpts } from './PopupTypes';
@@ -51,24 +51,34 @@ export class PopupManager {
         this.initDone = true;
     }
 
-    /** 建常驻根节点与层级容器。重复调用安全。 */
+    /** 建根节点与层级容器。重复调用安全。 */
     private ensureRoot() {
         if (this.root && this.root.isValid) return;
         const scene = director.getScene();
         if (!scene) { warn('[PopupManager] scene not ready'); return; }
 
-        // 判重：常驻节点切场景不销毁，重复 init 或热更时可能已存在，先找出来复用
-        const existing = scene.getChildByName('PopupRoot');
-        if (existing && existing.isValid) {
-            this.root = existing;
-        } else {
-            this.root = new Node('PopupRoot');
-            this.root.layer = 1 << 2; // UI_2D 层
-            this.root.addComponent('UITransform' as any);
-            scene.addChild(this.root);
-            // 必须是场景根节点才能常驻，切场景不销毁
-            game.addPersistRootNode(this.root);
+        // 必须挂在 Canvas 下：
+        // 1) 3.x 的 2D 渲染靠 Canvas 的 RenderRoot2D 收渲染数据，挂场景根节点不会被绘制；
+        // 2) Canvas 自身位于设计分辨率中心（720×1280 → (360,640)），
+        //    挂场景根节点相当于把弹框丢在画布左下角外面。
+        const canvas = scene.getChildByName('Canvas');
+        const host = canvas ?? scene;
+
+        let root = host.getChildByName('PopupRoot');
+        if (!root || !root.isValid) {
+            root = new Node('PopupRoot');
+            root.layer = Layers.Enum.UI_2D;
+            // 必须传类引用而不是字符串：addComponent('UITransform') 走 js.getClassByName，
+            // 引擎里注册的名字是 'cc.UITransform'，查不到会抛 "Failed to get class"
+            root.addComponent(UITransform);
+            host.addChild(root); // 本地坐标 (0,0) 即 Canvas 中心
         }
+        this.root = root;
+
+        // 根节点和层级容器都铺满父节点尺寸，Mask 的 Widget 是相对父节点拉伸的，
+        // 父节点只有默认的 100×100 时遮罩就只剩中间一小块
+        const size = this.hostSize(host);
+        root.getComponent(UITransform)!.setContentSize(size.width, size.height);
 
         this.layers.clear();
         // 按 LAYER_ORDER 顺序添加：后添加的渲染在上，System 最终盖住一切
@@ -76,12 +86,19 @@ export class PopupManager {
             let n = this.root!.getChildByName(name);
             if (!n) {
                 n = new Node(name);
-                n.layer = 1 << 2;
-                n.addComponent('UITransform' as any);
+                n.layer = Layers.Enum.UI_2D;
+                n.addComponent(UITransform);
                 this.root!.addChild(n);
             }
+            n.getComponent(UITransform)!.setContentSize(size.width, size.height);
             this.layers.set(name, n);
         });
+    }
+
+    /** 取宿主（Canvas）的尺寸；拿不到 UITransform 时退回屏幕可见尺寸。 */
+    private hostSize(host: Node) {
+        const ut = host.getComponent(UITransform);
+        return ut && ut.contentSize.width > 0 ? ut.contentSize : view.getVisibleSize();
     }
 
     /** 从 resources 加载壳 Prefab（仅 popupPrefabPath 方案用到）。 */
@@ -118,7 +135,13 @@ export class PopupManager {
         // 实例化壳并挂到对应层级容器
         const parent = this.layers.get(layer)!;
         const node = instantiate(this.dialogPrefab!);
-        node.layer = 1 << 2;
+        node.layer = Layers.Enum.UI_2D;
+        // 壳 Prefab 根节点是 100×100，Mask 的 Widget 相对父节点拉伸，
+        // 这里把它拉到和层级容器一样大（= Canvas 尺寸），遮罩才能铺满全屏
+        const parentUt = parent.getComponent(UITransform)!;
+        node.getComponent(UITransform)!.setContentSize(parentUt.contentSize.width, parentUt.contentSize.height);
+        // 先隐藏再挂载：壳的 open() 里有 await（加载皮肤），若此时节点可见会在原地闪一下未套皮的原始面板
+        node.active = false;
         parent.addChild(node);
         const dlg = node.getComponent(PopupDialog)!;
         this.stack.push(dlg);

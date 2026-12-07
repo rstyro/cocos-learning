@@ -280,9 +280,9 @@ export class PopupDialog extends Component {
         label.horizontalAlign = Label.HorizontalAlign.LEFT;
         label.verticalAlign = Label.VerticalAlign.TOP;
         node.parent = host;
-        // 宽度取参考节点宽度并留 8px 内边距，避免长文本横向溢出
+        // 宽度取参考节点宽度并留左右内边距，避免长文本压到内容底板的金色描边
         const refUt = (this.scrollView?.getComponent(UITransform) ?? host.getComponent(UITransform))!;
-        ut.setContentSize(Math.max(1, refUt.contentSize.width - 8), ut.contentSize.height);
+        ut.setContentSize(Math.max(1, refUt.contentSize.width - 40), ut.contentSize.height);
     }
 
     /** 播放一个缓存的音效，没有则静默返回。 */

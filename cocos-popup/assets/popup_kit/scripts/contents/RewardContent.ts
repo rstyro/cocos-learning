@@ -25,8 +25,17 @@ export class RewardContent extends PopupContentBase {
         (params.items ?? []).forEach((r) => {
             const n = instantiate(this.cellPrefab);
             n.parent = this.grid;
-            const lb = n.getComponentInChildren(Label);
-            if (lb) lb.string = `${r.name}×${r.count}`;
+
+            // 格子结构约定：Name 左对齐放名称，Count 右对齐放数量。
+            // 找不到这两个子节点时退回"任意一个 Label 拼成一串"，兼容旧格子 Prefab。
+            const lbName = n.getChildByName('Name')?.getComponent(Label) ?? null;
+            const lbCount = n.getChildByName('Count')?.getComponent(Label) ?? null;
+            if (lbName) lbName.string = r.name;
+            if (lbCount) lbCount.string = `×${r.count}`;
+            if (!lbName && !lbCount) {
+                const lb = n.getComponentInChildren(Label);
+                if (lb) lb.string = `${r.name}×${r.count}`;
+            }
         });
     }
 }
