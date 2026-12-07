@@ -1,0 +1,15 @@
+{
+  "name": "default",
+  "panel":   { "spriteFrame": "panel", "border": [40, 40, 40, 40] },
+  "contentBg": { "spriteFrame": "content_bg", "border": [16, 16, 16, 16] },
+  "mask":    { "color": "#000000", "alpha": 150 },
+  "title":   { "font": "", "color": "#FFFFFF", "fontSize": 32 },
+  "content": { "textColor": "#333333", "fontSize": 26 },
+  "buttons": {
+    "primary":   { "normal": "btn_primary_normal",   "pressed": "btn_primary_pressed",   "disabled": "btn_primary_disabled" },
+    "secondary": { "normal": "btn_secondary_normal", "pressed": "btn_secondary_pressed", "disabled": "btn_secondary_disabled" }
+  },
+  "close": { "spriteFrame": "btn_close" },
+  "icons": { "success": "icon_success", "fail": "icon_fail", "warning": "icon_warning" },
+  "audio": { "open": "popup_open", "close": "popup_close", "click": "btn_click" }
+}
