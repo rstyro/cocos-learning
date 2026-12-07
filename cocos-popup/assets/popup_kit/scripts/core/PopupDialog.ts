@@ -1,7 +1,7 @@
 import {
     _decorator, Component, Node, Sprite, Label, Button, UITransform,
     instantiate, tween, Vec3, UIOpacity, Font, AudioSource,
-    AudioClip, Layers, ScrollView, isValid,
+    AudioClip, Layers, ScrollView, Mask, isValid,
 } from 'cc';
 import { PopupSkin, PopupSkinData, ButtonSkinSet } from '../skin/PopupSkin';
 import { PopupContentBase } from './PopupContentBase';
@@ -257,32 +257,68 @@ export class PopupDialog extends Component {
             // 滚动手感开关。注意 3.8 里回弹属性叫 elastic，不是 bounce
             this.scrollView.inertia = sc.inertia !== false;
             this.scrollView.elastic = sc.bounce !== false;
-            // 等一帧：让 Label/Layout 把 content 撑高后，再重新赋值触发 ScrollView 内部尺寸刷新。
-            // 否则 ScrollView 记录的还是旧尺寸，内容超出也滚不动。
+            // 等一帧：让 Label/Layout 把 content 撑高后再做两件事——
+            // ① 重设 scrollView.content，让 ScrollView 记下真实尺寸，否则内容超出也滚不动；
+            // ② 重算 view 的裁剪区，否则文字会顶出内容底板。
             this.scheduleOnce(() => {
                 if (!isValid(this.node)) return; // 异步回调里节点可能已销毁
                 this.scrollView.content = this.scrollContent;
+                this.refreshClip();
             }, 0);
         }
     }
 
-    /** 纯文本内容渲染：用 RESIZE_HEIGHT 让 Label 高度随文本自动增长。 */
+    /**
+     * 纯文本内容渲染。
+     *
+     * 文本框宽度固定（内容区宽 − 40），高度用 `RESIZE_HEIGHT` 随文本增长，
+     * 字号保持皮肤配置不变；超出内容区的部分由滚动态的 `view` 裁剪，靠 ScrollView 拖动查看。
+     * 这样长文案不会缩字号，阅读观感稳定。
+     */
     private renderText(host: Node, text: string) {
         const node = new Node('TextContent');
         node.layer = Layers.Enum.UI_2D;
         const ut = node.addComponent(UITransform);
         const label = node.addComponent(Label);
+
+        // 内容区尺寸：用壳的原始内容区尺寸（而不是运行期被 viewHeight 改过的 ContentRoot），
+        // 保证正文和内容底板始终是同一个宽度基准
+        const areaUt = this.contentRoot?.getComponent(UITransform) ?? host.getComponent(UITransform);
+        const baseW = this._baseContentSize.x || areaUt?.contentSize.width || 0;
+        const padX = 20; // 左右内边距，让正文离底板边缘留出呼吸位
+
         label.string = text;
-        label.overflow = Label.Overflow.RESIZE_HEIGHT; // 宽度固定，高度自动
+        label.overflow = Label.Overflow.RESIZE_HEIGHT; // 宽度固定，高度跟文本走
         label.fontSize = this.skin!.content.fontSize;
-        label.lineHeight = this.skin!.content.fontSize * 1.4;
+        label.lineHeight = Math.round(this.skin!.content.fontSize * 1.4);
         label.color = hexColor(this.skin!.content.textColor);
         label.horizontalAlign = Label.HorizontalAlign.LEFT;
         label.verticalAlign = Label.VerticalAlign.TOP;
+
         node.parent = host;
-        // 宽度取参考节点宽度并留左右内边距，避免长文本压到内容底板的金色描边
-        const refUt = (this.scrollView?.getComponent(UITransform) ?? host.getComponent(UITransform))!;
-        ut.setContentSize(Math.max(1, refUt.contentSize.width - 40), ut.contentSize.height);
+        ut.setContentSize(Math.max(1, baseW - padX * 2), label.lineHeight * 2);
+    }
+
+    /**
+     * 重建内容视窗的裁剪区域。
+     *
+     * `cc.Mask` 的矩形路径是在组件 `onEnable` 时按当时的节点尺寸生成的一次性图形，
+     * 若节点尺寸随后被 Widget / 内容撑高改动过，裁剪区域可能还停在旧尺寸甚至空矩形上，
+     * 表现就是「文字溢出底板却没被裁掉」。这里在内容挂好后再抖一次 enabled，
+     * 强制 `_updateGraphics()` 用最终尺寸重算一次裁剪区。
+     */
+    private refreshClip() {
+        const viewNode = this.scrollContent?.parent ?? this.scrollView?.node;
+        const mask = viewNode?.getComponent(Mask) as any;
+        if (!mask) return;
+        if (mask._graphics) {
+            // 私有 API：按节点当前尺寸重算裁剪矩形（幂等，尺寸没变时等于空跑）
+            mask._updateGraphics?.();
+        } else {
+            // 组件没建出 Graphics 属于异常状态，抖一次 enabled 让它走完整初始化
+            mask.enabled = false;
+            mask.enabled = true;
+        }
     }
 
     /** 播放一个缓存的音效，没有则静默返回。 */

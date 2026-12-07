@@ -197,14 +197,16 @@ export class PopupManager {
     }
 
     /**
-     * 帮助/纯展示弹框：无按钮栏、仅右上角 X、默认点遮罩可关、内容可滚动。
-     * 额外参数通过 opts 覆盖预设（如改 viewHeight、关掉点遮罩关闭）。
+     * 帮助/纯展示弹框：无按钮栏、仅右上角 X、默认点遮罩可关、内容超出可滚动。
+     *
+     * 正文保持皮肤字号不缩放，内容比一屏长时由滚动态裁剪 + 拖动查看。
+     * 额外参数通过 opts 覆盖预设（如换 layer、关掉点遮罩关闭、改 viewHeight）。
      */
     openHelp(title: string, contentText: string, opts?: Partial<PopupOpenOpts>) {
         return this.open({
             title, contentText, layer: PopupLayer.Popup,
             actions: 'none', showClose: true, clickToClose: true,
-            scroll: { viewHeight: 360, direction: 'vertical' },
+            scroll: true, // 视窗高度沿用 ContentRoot 原高度（336）
             ...opts,
         });
     }

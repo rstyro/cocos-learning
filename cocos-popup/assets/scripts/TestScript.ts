@@ -8,6 +8,11 @@ const HELP_TEXT = `· 移动：WASD 或方向键
 · 技能1：J
 · 技能2：K
 · 技能3：L
+· 技能3：L
+· 技能3：L
+· 技能3：L
+· 技能3：L
+· 技能3：LL
 · 背包：B 键，点击道具查看详情
 · 存档：每通过一关自动保存，异常退出回到最近存档点
 
@@ -57,7 +62,7 @@ export class TestScript extends Component {
     async openHelp() {
         await this.ensureInit();
         await PopupManager.instance.openHelp('帮助中心', HELP_TEXT, {
-            // scroll: true 用 ContentRoot 原始高度做视窗，超出部分滚动
+            // 正文保持原字号，一屏放不下时靠 ScrollView 上下拖动查看
             scroll: true,
             // 去重键：连点按钮时不会再叠一层（Popup 层不互斥，没有 key 会开出多个）
             key: 'help-center',
