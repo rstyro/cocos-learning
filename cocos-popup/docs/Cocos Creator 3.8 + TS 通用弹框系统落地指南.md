@@ -156,7 +156,11 @@ PopupDialog                          挂 PopupDialog.ts
     └── ButtonBar                     Layout(Horizontal, 间距 16, 居中)
         ├── BtnPrimary                Button + PopupButton + Label
         └── BtnSecondary              Button + PopupButton + Label
+        
+        
 ```
+
+具体步骤可看文档：[详细操作步骤.md](详细操作步骤.md)
 
 **关键点：**
 
