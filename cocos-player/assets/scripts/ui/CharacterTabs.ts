@@ -38,17 +38,39 @@ export class CharacterTabs extends Component {
     })
     public buttons: Button[] = [];
 
-    /** 选中 tab 的文字颜色。 */
+    /**
+     * 选中 tab 的文字颜色。
+     *
+     * 用的是深朱橙：游戏背景是明亮的天空和阳光，浅色字会被背景吃掉，
+     * 深色字在任何亮背景上都立得住，选中态靠这个饱和度高的橙色做强调。
+     */
     @property({
         tooltip: '选中 tab 的文字颜色',
     })
-    public selectedColor: Color = new Color(255, 214, 102, 255);
+    public selectedColor: Color = new Color(226, 83, 31, 255);
 
-    /** 未选中 tab 的文字颜色。 */
+    /** 未选中 tab 的文字颜色：深棕，比选中态低调但仍清晰。 */
     @property({
         tooltip: '未选中 tab 的文字颜色',
     })
-    public normalColor: Color = new Color(226, 214, 190, 255);
+    public normalColor: Color = new Color(62, 46, 34, 255);
+
+    /**
+     * 文字描边颜色。
+     *
+     * 描边是保证任何背景下都能看清的关键：深色字配一圈米白描边，
+     * 落在高光天空上也不会糊。不想要描边就把 outlineWidth 设为 0。
+     */
+    @property({
+        tooltip: '文字描边颜色；深色字配浅描边，任何背景都清晰',
+    })
+    public outlineColor: Color = new Color(255, 246, 228, 255);
+
+    /** 描边宽度（像素）；0 表示关闭描边。仅对系统字体/TTF 生效，位图字体无效。 */
+    @property({
+        tooltip: '描边宽度（像素）；0 表示不描边',
+    })
+    public outlineWidth = 2;
 
     /** 是否用角色表的 displayName 覆盖 tab 上的文字，保证两处不会写岔。 */
     @property({
@@ -172,7 +194,7 @@ export class CharacterTabs extends Component {
         return 0;
     }
 
-    /** 刷新选中态：文字颜色，以及可选的文字内容。 */
+    /** 刷新选中态：文字颜色、描边，以及可选的文字内容。 */
     private refreshHighlight(): void {
         this.buttons.forEach((button, index) => {
             if (!button) {
@@ -188,9 +210,29 @@ export class CharacterTabs extends Component {
             label.color =
                 index === this.currentIndex ? this.selectedColor : this.normalColor;
 
+            this.applyTextOutline(label);
+
             if (this.syncLabelText && CHARACTER_ROSTER[index]) {
                 label.string = CHARACTER_ROSTER[index].displayName;
             }
         });
+    }
+
+    /**
+     * 给 Label 加描边。
+     *
+     * 3.8.2 起引擎推荐直接用 Label 上的 enableOutline / outlineColor / outlineWidth，
+     * 不再新增 LabelOutline 组件，所以这里走 Label 自己的一套。
+     * @param label 目标文字组件。
+     */
+    private applyTextOutline(label: Label): void {
+        const width = Math.max(0, this.outlineWidth);
+
+        label.enableOutline = width > 0;
+
+        if (width > 0) {
+            label.outlineColor = this.outlineColor;
+            label.outlineWidth = width;
+        }
     }
 }
