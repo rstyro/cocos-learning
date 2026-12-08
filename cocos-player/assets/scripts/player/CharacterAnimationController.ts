@@ -87,6 +87,20 @@ export class CharacterAnimationController extends Component {
     }
 
     /**
+     * 重置播放状态。
+     *
+     * 换角色时必须调用：内部用 currentState 做去重，
+     * 如果不清空，换完人再请求同一个 Idle 状态会被判定为“已经在播”而跳过，
+     * 画面上就会继续显示上一个角色。
+     */
+    public reset(): void {
+        this.animation?.stop();
+        this.currentState = null;
+        this.currentClipName = '';
+        this.onAnimationFinished = null;
+    }
+
+    /**
      * 确保剪辑已经加入 Animation.clips。
      * 正常流程应在编辑器的 Animation 组件中配置；
      * 这里只是运行时兜底，避免忘记拖入剪辑时播放失败。
@@ -96,7 +110,8 @@ export class CharacterAnimationController extends Component {
             return;
         }
 
-        if (!this.animation.clips.includes(clip)) {
+        // 用 indexOf 而不是 includes：项目编译目标是 ES2015，没有 includes 的类型声明。
+        if (this.animation.clips.indexOf(clip) === -1) {
             this.animation.clips.push(clip);
         }
     }

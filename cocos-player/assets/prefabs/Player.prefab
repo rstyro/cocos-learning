@@ -25,11 +25,23 @@
     "_active": true,
     "_components": [
       {
-        "__id__": 10
+        "__id__": 12
+      },
+      {
+        "__id__": 14
+      },
+      {
+        "__id__": 16
+      },
+      {
+        "__id__": 18
+      },
+      {
+        "__id__": 20
       }
     ],
     "_prefab": {
-      "__id__": 12
+      "__id__": 22
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -79,10 +91,13 @@
       },
       {
         "__id__": 7
+      },
+      {
+        "__id__": 9
       }
     ],
     "_prefab": {
-      "__id__": 9
+      "__id__": 11
     },
     "_lpos": {
       "__type__": "cc.Vec3",
@@ -127,8 +142,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 100,
-      "height": 100
+      "width": 128,
+      "height": 128
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",
@@ -200,7 +215,10 @@
       "b": 255,
       "a": 255
     },
-    "_spriteFrame": null,
+    "_spriteFrame": {
+      "__uuid__": "306cb33f-e07f-4924-b292-7505b202b182@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
     "_type": 0,
     "_fillType": 0,
     "_sizeMode": 1,
@@ -219,6 +237,27 @@
   {
     "__type__": "cc.CompPrefabInfo",
     "fileId": "b0Y4tAqpdFVZeRqN7Bmzu3"
+  },
+  {
+    "__type__": "64320DN5INHgKD8PHdpakJw",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 2
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 10
+    },
+    "animation": {
+      "__id__": 5
+    },
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "703BKdymZCbq0CMXYSTyFi"
   },
   {
     "__type__": "cc.PrefabInfo",
@@ -243,7 +282,7 @@
     },
     "_enabled": true,
     "__prefab": {
-      "__id__": 11
+      "__id__": 13
     },
     "_contentSize": {
       "__type__": "cc.Size",
@@ -260,6 +299,115 @@
   {
     "__type__": "cc.CompPrefabInfo",
     "fileId": "cfYXK0EMxKqpWH8k8m6CsY"
+  },
+  {
+    "__type__": "1c8d9hHe89DaYH/myTpRMu/",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 15
+    },
+    "config": {
+      "__id__": 16
+    },
+    "motor": {
+      "__id__": 18
+    },
+    "animator": {
+      "__id__": 9
+    },
+    "input": {
+      "__id__": 20
+    },
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "82RRwIJ5lOOKz5460owvzS"
+  },
+  {
+    "__type__": "874ed6eiQVPdbxMzhT+odln",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 17
+    },
+    "idleClip": {
+      "__uuid__": "e27aa649-74a9-4ac6-895c-665af596d0ea",
+      "__expectedType__": "cc.AnimationClip"
+    },
+    "walkClip": {
+      "__uuid__": "2c603bcd-d550-4cba-b694-73042338d290",
+      "__expectedType__": "cc.AnimationClip"
+    },
+    "attackClip": {
+      "__uuid__": "6416da9c-486f-4b97-bd42-cf7d61d68028",
+      "__expectedType__": "cc.AnimationClip"
+    },
+    "speed": 240,
+    "movementMode": 0,
+    "attackDuration": 0.67,
+    "arrowReleaseTime": 0.42,
+    "attackInputBuffer": 0.15,
+    "lockMovementDuringAttack": true,
+    "attackMoveSpeedScale": 0,
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "d2CKVtnORHrK1IcZutR5JM"
+  },
+  {
+    "__type__": "cfa902ekUdMz5jX2Cp+Njnl",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 19
+    },
+    "visual": {
+      "__id__": 2
+    },
+    "body": null,
+    "movementMode": 0,
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "b6HLlELPFFKa+oV3EAq+sR"
+  },
+  {
+    "__type__": "e819eua7blKgJgIHi9ornAI",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 21
+    },
+    "attackBufferDuration": 0.15,
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "70pQ7mH69D2Y3Px/kYIY4i"
   },
   {
     "__type__": "cc.PrefabInfo",

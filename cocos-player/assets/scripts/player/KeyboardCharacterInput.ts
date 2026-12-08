@@ -131,12 +131,13 @@ export class KeyboardCharacterInput extends Component implements ICharacterInput
      * @param event 键盘事件，包含具体按键编码。
      */
     private handleKeyDown(event: EventKeyboard): void {
+        // 长按时浏览器会持续发送 KEY_DOWN。
+        // 用“按下前是否已经在集合里”判断重复，避免一次按住产生多次攻击缓存。
+        const alreadyPressed = this.pressedKeys.has(event.keyCode);
         this.pressedKeys.add(event.keyCode);
 
-        // 长按按键时，系统会持续发送 KEY_DOWN。
-        // event.repeat 为 true 时忽略，避免一次按住产生多次攻击缓存。
         if (
-            !event.repeat &&
+            !alreadyPressed &&
             (event.keyCode === KeyCode.SPACE || event.keyCode === KeyCode.KEY_J)
         ) {
             this.queueAttack();

@@ -16,6 +16,8 @@
  */
 
 export * from './CharacterTypes';
+export * from './CharacterProfile';
+export * from './CharacterRoster';
 export * from './CharacterConfig';
 export * from './KeyboardCharacterInput';
 export * from './CharacterMotor';

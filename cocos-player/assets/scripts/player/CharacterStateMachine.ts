@@ -40,10 +40,16 @@ export class CharacterStateMachine {
      * 切换状态。
      * @param name 目标状态名称。
      * @param context 角色上下文，用于把配置、移动器、动画器传给状态。
+     * @param force 为 true 时，即使目标状态与当前状态相同也重新进入；
+     *              换角色后需要重建动作，所以要传 true。
      */
-    public change(name: CharacterStateName, context: ICharacterContext): void {
+    public change(
+        name: CharacterStateName,
+        context: ICharacterContext,
+        force = false,
+    ): void {
         // 相同状态不重复进入，避免动画重新播放或计时器被重置。
-        if (this.currentState?.name === name) {
+        if (!force && this.currentState?.name === name) {
             return;
         }
 

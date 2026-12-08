@@ -68,6 +68,29 @@ export class CharacterConfig extends Component {
     public attackDuration = 0.67;
 
     /**
+     * 放箭时间点，单位秒，从攻击动画开始算起。
+     *
+     * 弓箭手攻击动画共 8 帧、12fps，约 0.667 秒。
+     * 这里默认 0.42 秒（约第 5 帧，松手瞬间），
+     * 如果箭矢明显早于或晚于松手动作，只调这个数值即可。
+     */
+    @property({
+        tooltip: '放箭时间点（秒），从攻击动画开始算；应小于 attackDuration',
+    })
+    public arrowReleaseTime = 0.42;
+
+    /**
+     * 是否远程攻击。
+     *
+     * 为 false 时攻击状态不会搭箭、不会生成箭矢，
+     * 适合剑士、刺客这类近战角色（近战判定后续单独接）。
+     */
+    @property({
+        tooltip: '是否远程攻击：为 false 时攻击不生成箭矢',
+    })
+    public hasRangedAttack = true;
+
+    /**
      * 攻击输入缓冲时间，单位秒。
      *
      * 例如玩家在攻击动画还没结束时提前按了攻击，

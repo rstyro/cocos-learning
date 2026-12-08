@@ -26,10 +26,19 @@ export class AttackState extends CharacterState {
     /** 动画是否已经正常结束。 */
     private animationFinished = false;
 
-    /** 进入攻击：重置计时、注册结束回调并播放攻击动画。 */
+    /** 本次攻击是否已经放箭，保证一次攻击只射出一支箭。 */
+    private arrowReleased = false;
+
+    /** 进入攻击：重置计时、搭箭、注册结束回调并播放攻击动画。 */
     public enter(context: ICharacterContext): void {
         this.elapsed = 0;
         this.animationFinished = false;
+        this.arrowReleased = false;
+
+        // 远程角色才需要搭箭；近战角色只播动作。
+        if (context.config.hasRangedAttack) {
+            context.arrows.beginDraw();
+        }
 
         // 动画结束时，AnimationController 会调用这个回调。
         context.animator.onAnimationFinished = (finishedState) => {
@@ -48,6 +57,16 @@ export class AttackState extends CharacterState {
      */
     public update(context: ICharacterContext, dt: number): void {
         this.elapsed += dt;
+
+        // 到达放箭时间点就射出一支箭，只射一次；近战角色跳过。
+        if (
+            context.config.hasRangedAttack &&
+            !this.arrowReleased &&
+            this.elapsed >= context.config.arrowReleaseTime
+        ) {
+            this.arrowReleased = true;
+            context.arrows.release(context.motor.currentFacing);
+        }
 
         // 如果允许攻击中移动，则使用攻击移动速度比例。
         const moveX = context.input.moveX;
@@ -81,10 +100,13 @@ export class AttackState extends CharacterState {
         );
     }
 
-    /** 离开攻击状态时清空动画结束回调，避免旧状态继续接收事件。 */
+    /** 离开攻击状态时清空动画结束回调，并收起没射出去的箭。 */
     public exit(context: ICharacterContext): void {
         if (context.animator.onAnimationFinished) {
             context.animator.onAnimationFinished = null;
         }
+
+        // 幂等操作：已经放箭时这里只是再隐藏一次待发箭。
+        context.arrows.cancel();
     }
 }

@@ -12,6 +12,7 @@
  * 不需要把所有脚本都改一遍。
  */
 
+import type { ArrowLauncher } from '../combat/ArrowLauncher';
 import type { CharacterAnimationController } from './CharacterAnimationController';
 import type { CharacterConfig } from './CharacterConfig';
 import type { CharacterMotor } from './CharacterMotor';
@@ -70,11 +71,12 @@ export interface ICharacterInput {
      */
     readonly moveY: number;
 
-    /**
-     * 每帧更新输入缓冲等时间相关数据。
-     * @param dt 距离上一帧经过的时间，单位秒。
+    /*
+     * 说明：输入缓冲的倒计时由实现类在自己的 update(dt) 里处理。
+     * 那个方法是 Cocos 生命周期、在 Component 上是 protected，
+     * 无法满足接口的 public 约束，所以不写进接口；
+     * 状态机实际需要的只有 moveX / moveY / consumeAttack()。
      */
-    update(dt: number): void;
 
     /**
      * 消费一次攻击输入。
@@ -100,6 +102,9 @@ export interface ICharacterContext {
 
     /** 动画播放模块。 */
     readonly animator: CharacterAnimationController;
+
+    /** 弓箭发射模块：搭箭、放箭。 */
+    readonly arrows: ArrowLauncher;
 
     /** 输入模块。 */
     readonly input: ICharacterInput;
