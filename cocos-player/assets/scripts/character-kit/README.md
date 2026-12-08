@@ -64,7 +64,7 @@ character-kit/
 2. **准备动画剪辑**：给角色的 `Visual` 节点加 `cc.Animation`，把 idle / walk / attack 剪辑拖进它的「剪辑列表」。`CharacterController` 是按**剪辑名**去这个列表里找的。
 3. **搭预制体**：在角色根节点上挂这几个组件——
    - `CharacterConfig`（填三个剪辑，或留空让控制器按角色表填）
-   - `CharacterMotor`（拖入 `Visual` 作为翻转目标）
+   - `CharacterMotor`（拖入 `Visual` 作为翻转目标；自带屏幕边界限制）
    - `CharacterAnimationController`（拖入同一个 `Animation`）
    - `KeyboardCharacterInput`
    - `CharacterController`（把上面几个拖进去）
@@ -158,7 +158,22 @@ export class MeleeSlash extends CharacterAbility {
 
 ---
 
-## 8. 常见坑
+## 8. 走不出屏幕（移动边界）
+
+`CharacterMotor` 自带边界限制，默认开启，不用写代码：
+
+| 属性 | 含义 |
+| --- | --- |
+| `limitToScreen` | 是否把角色限制在父节点（`Canvas`）的可视矩形内，默认 `true` |
+| `screenPadding` | 边缘额外留白（像素），想让人物离边框远一点就调大 |
+
+实现方式：`onLoad` 用父节点的 `UITransform` 算出可视矩形（720×1280 就是 x ∈ [-360, 360]、y ∈ [-640, 640]），再扣掉 `Visual` 自己占的半个身位，得到角色**中心点**能到的范围；`Transform` 模式在移动时夹住坐标，`Physics` 模式在 `lateUpdate` 里夹一次并清零水平速度。`Canvas` 尺寸变化（不同分辨率）会自动重算，想手动刷就调 `refreshBounds()`。
+
+要限制成非屏幕区域（比如只能在地面那条带里走），改 `computeBounds()` 里的那四个上下限即可，别在状态机里判。
+
+---
+
+## 9. 常见坑
 
 - **剪辑找不到**：`resources` 包只包含 `assets/resources` 下的资源。剪辑放在 `assets/animations` 时必须登记进 `Visual` 的 `Animation` 剪辑列表，否则运行时报 `Bundle resources doesn't contain ...`。报错日志里会打印当前列表已有的剪辑名，可直接对照。
 - **攻击动画不结束**：attack 剪辑的 `Wrap Mode` 必须是 `Once`，`Loop` 会永远收不到 FINISHED，只能靠 `attackDuration` 兜底。
