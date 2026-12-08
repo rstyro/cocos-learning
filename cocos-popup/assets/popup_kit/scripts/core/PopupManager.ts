@@ -9,7 +9,7 @@ import { PopupSkin } from '../skin/PopupSkin';
  * 1. 建常驻根节点与层级容器；
  * 2. 实例化壳 Prefab 并调用 open；
  * 3. 栈管理 + 模态层互斥排队 + key 去重；
- * 4. 提供业务侧快捷方法（openAlert/openConfirm/openHelp/openContent）。
+ * 4. 提供业务侧快捷方法（openAlert/openConfirm/openHelp/openStory/openContent）。
  */
 export class PopupManager {
     private static _i: PopupManager;
@@ -25,6 +25,8 @@ export class PopupManager {
     /** 模态层等待队列：层 → 待打开的参数闭包 */
     private queues = new Map<PopupLayer, Array<() => Promise<PopupDialog>>>();
     private dialogPrefab: Prefab | null = null;
+    /** 打字机正文 Prefab（TypewriterContent），openStory 用；没登记时降级成纯文本 */
+    private typewriterPrefab: Prefab | null = null;
     private defaultSkin = 'default';
     private initDone = false;
 
@@ -35,10 +37,17 @@ export class PopupManager {
      * 备选传 popupPrefabPath：此时 Prefab 必须放在 resources/ 目录下，
      * 例如 resources/popup_prefabs/PopupDialog.prefab → 传 'popup_prefabs/PopupDialog'。
      * v1 的 bug 就是 Prefab 不在 resources 却用 resources.load，导致永远加载失败。
+     *
+     * typewriterPrefab 可选：登记后 openStory 就能直接开剧情弹框；
+     * 不登记也可以每次 open 时自己传 contentPrefab。
      */
-    async init(opts: { popupPrefab?: Prefab; popupPrefabPath?: string; defaultSkin?: string }) {
+    async init(opts: {
+        popupPrefab?: Prefab; popupPrefabPath?: string;
+        defaultSkin?: string; typewriterPrefab?: Prefab;
+    }) {
         if (this.initDone) return;
         this.defaultSkin = opts.defaultSkin ?? 'default';
+        this.typewriterPrefab = opts.typewriterPrefab ?? null;
         if (opts.popupPrefab) {
             this.dialogPrefab = opts.popupPrefab;
         } else if (opts.popupPrefabPath) {
@@ -209,6 +218,44 @@ export class PopupManager {
             scroll: true, // 内容超上限(640)才裁切滚动，正常短文案面板会自动收矮
             ...opts,
         });
+    }
+
+    /**
+     * 剧情/故事弹框：正文逐字打字机显示（内容走 TypewriterContent.prefab）。
+     *
+     * 默认形态：无按钮栏、右上角 X、点遮罩不关、长文可滚动。
+     * 交互：打字中点正文或点 X 先补全全文；打完再点正文触发 params.onAdvance，
+     * 关不关由业务决定（不擅自关，避免把没读完的剧情点没了）。
+     *
+     * @param title 标题
+     * @param text 正文
+     * @param opts 覆盖预设；打字机参数放 opts.params（cps / showCursor / onAdvance 等，见 TypewriterOptions）
+     */
+    openStory(title: string, text: string, opts?: Partial<PopupOpenOpts>) {
+        const prefab = opts?.contentPrefab ?? this.typewriterPrefab;
+        const merged: PopupOpenOpts = {
+            title,
+            // 剧情放 Popup 层：压住 Dialog 层的常规弹框，又不会顶到 System 层
+            layer: PopupLayer.Popup,
+            actions: 'none',
+            showClose: true,
+            // 点遮罩关闭会和"点正文补全/继续"抢手势，默认关掉
+            clickToClose: false,
+            // 默认开滚动：短文案面板会自动收矮，长文案封顶 640 后拖动查看（打字时自动跟随）
+            scroll: true,
+            ...opts,
+        };
+        // params 单独合并：正文由本方法给，其余打字机参数允许调用方覆盖
+        merged.params = { text, ...(opts?.params ?? {}) };
+
+        if (prefab) {
+            merged.contentPrefab = prefab;
+        } else {
+            // 没登记 Prefab 时降级成纯文本，而不是静默失败
+            warn('[PopupManager] 未配置 typewriterPrefab，剧情正文降级为纯文本显示');
+            merged.contentText = text;
+        }
+        return this.open(merged);
     }
 
     /** 自定义内容 Prefab 的弹框（如奖励展示），沿用单按钮确认形态。 */

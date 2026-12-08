@@ -14,6 +14,17 @@ const HELP_TEXT = `· 移动：WASD 或方向键
 
 如果还有问题，可以在设置页联系客服，把错误截图一并发给我们，方便定位。`;
 
+/** 剧情正文演示：特意带上逗号、句号和换行，方便看打字机的停顿节奏 */
+const STORY_TEXT = `火把烧到第三根的时候，族老终于跪了下去。
+
+“老祖宗在上，今夜的雪比往年都大，猎物全躲进了山坳。”
+他顿了顿，声音发抖，“孩子们……已经两天没吃东西了。”
+
+你低头看着自己这具瘦弱的身体，忽然想起上一世加班到凌晨三点的那碗泡面。
+——原来，饿肚子是这种感觉。
+
+（点击正文可跳过打字，再点一次继续。）`;
+
 /** 奖励演示数据 */
 const REWARD_ITEMS = [
     {id: 1001, name: '金币', count: 500},
@@ -49,6 +60,10 @@ export class TestScript extends Component {
     /** 奖励格子内容 Prefab：assets/popup_kit/prefabs/RewardContent.prefab */
     @property(Prefab)
     rewardPrefab: Prefab = null!;
+
+    /** 打字机剧情内容 Prefab：assets/popup_kit/prefabs/TypewriterContent.prefab */
+    @property(Prefab)
+    storyPrefab: Prefab = null!;
 
     /** 初始化只做一次，缓存 Promise 防止连点时并发重入 */
     private initPromise: Promise<void> | null = null;
@@ -103,6 +118,28 @@ export class TestScript extends Component {
             scroll: true,
             clickToClose: false,
             key: 'reward-demo',
+        });
+    }
+
+    /** 打字机剧情：逐字显示正文，打完点正文关闭 */
+    async openStoryDemo() {
+        await this.ensureInit();
+        if (!this.storyPrefab) {
+            console.warn('[TestScript] storyPrefab 未赋值，请在 Inspector 里把 TypewriterContent.prefab 拖进来');
+            return;
+        }
+
+        await PopupManager.instance.openStory('第一夜 · 火种', STORY_TEXT, {
+            skin: 'tribe',
+            contentPrefab: this.storyPrefab,
+            params: {
+                cps: 20,                 // 每秒 20 字，比默认慢一点，更"讲故事"
+                onAdvance: () => {
+                    // 打完之后再点正文：这里选择关闭，也可以换成"下一段"
+                    PopupManager.instance.closeTop();
+                },
+            },
+            key: 'story-demo',
         });
     }
 
@@ -164,6 +201,8 @@ export class TestScript extends Component {
         return PopupManager.instance.init({
             popupPrefab: this.popupPrefab,
             defaultSkin: 'default',
+            // 登记打字机正文 Prefab，之后 openStory 不用每次传 contentPrefab
+            typewriterPrefab: this.storyPrefab,
         });
     }
 

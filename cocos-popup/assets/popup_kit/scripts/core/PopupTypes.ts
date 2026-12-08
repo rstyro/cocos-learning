@@ -32,6 +32,29 @@ export interface ScrollOptions {
     bounce?: boolean;
 }
 
+/**
+ * 打字机正文的播放参数（由 openStory 透传给 TypewriterContent.init）。
+ *
+ * 这里只放"怎么播"，"播什么"由 openStory 的 text 参数给——
+ * 和 PopupOpenOpts 分开放，是因为它们属于内容脚本的私事，壳不该知道。
+ */
+export interface TypewriterOptions {
+    /** 每秒显示字数，默认 24（约 42ms 一个字，接近正常阅读节奏） */
+    cps?: number;
+    /** 标点后额外停顿：句末 0.18 秒 / 句中 0.08 秒；设 false 关闭 */
+    punctuationPause?: boolean;
+    /** 打字中点正文是否直接补全，默认 true */
+    skippable?: boolean;
+    /** 是否显示末尾闪烁光标，默认 true */
+    showCursor?: boolean;
+    /** 长文滚动时是否跟随笔尖滚动，默认 true */
+    autoScroll?: boolean;
+    /** 打完（或补全）后再点正文的回调，AVG 的"继续"；不传则点击无反应 */
+    onAdvance?: () => void;
+    /** 播放结束回调，skipped 表示是否是玩家点出来的补全 */
+    onComplete?: (skipped: boolean) => void;
+}
+
 /** 打开弹框的完整参数。四类形态开关是 actions / showClose / clickToClose / scroll。 */
 export interface PopupOpenOpts {
     /** 皮肤名，对应 resources/popup_skins/<skin>/，默认 'default' */
