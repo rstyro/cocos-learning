@@ -73,6 +73,31 @@ export class ArrowLauncher extends CharacterAbility {
     public lifetime = 1.5;
 
     /**
+     * 每次攻击射出的箭矢数量。
+     *
+     * 1 = 单发；3 = 三连发扇形；运行时可实时修改。
+     * 数量越多每次 onAttackRelease 生成的节点越多，注意别配到几十发。
+     */
+    @property({
+        tooltip: '每次攻击射出的箭矢数量：1 = 单发，3 = 三连发；运行时可改',
+        range: [1, 9, 1],
+    })
+    public arrowsPerShot = 1;
+
+    /**
+     * 多发时的散射总角度（度）。
+     *
+     * 只在这一发箭数大于 1 时生效：箭矢会在 ±spreadAngle/2 之间均匀铺开。
+     * 例如 3 发 + 20 度 = -10 / 0 / +10 度。
+     * 建议不要超过 90 度，否则斜向箭的贴图朝向会明显不自然。
+     */
+    @property({
+        tooltip: '多发时的散射总角度（度），例如 20 表示 ±10 度；建议 ≤ 90',
+        range: [0, 120, 1],
+    })
+    public spreadAngle = 20;
+
+    /**
      * 箭矢挂载的父节点。
      *
      * 必须挂在角色之外（一般是 Canvas 或场景根节点），
@@ -117,7 +142,7 @@ export class ArrowLauncher extends CharacterAbility {
     }
 
     /**
-     * 放箭：隐藏待发箭，并按朝向生成飞行的箭矢。
+     * 放箭：隐藏待发箭，并按朝向生成一发（或多发扇形）飞行的箭矢。
      * @param facing 角色朝向，1 向右，-1 向左。
      */
     public release(facing: number): void {
@@ -135,11 +160,39 @@ export class ArrowLauncher extends CharacterAbility {
             return;
         }
 
-        const arrowNode = instantiate(this.arrowPrefab);
+        // 用世界坐标定位一次，多发共用同一个出箭点。
+        this.node.getWorldPosition(this.tempWorldPosition);
+
+        const count = Math.max(1, Math.floor(this.arrowsPerShot));
+        const spread = count > 1 ? Math.max(0, this.spreadAngle) : 0;
+
+        // 多发时在 ±spread/2 之间均匀铺开；单发角度为 0。
+        const step = count > 1 ? spread / (count - 1) : 0;
+        const startAngle = count > 1 ? -spread * 0.5 : 0;
+
+        for (let i = 0; i < count; i++) {
+            const angle = startAngle + step * i;
+
+            this.spawnArrow(this.arrowPrefab, parent, facing, angle);
+        }
+    }
+
+    /**
+     * 生成单支箭并发射。
+     * @param prefab 箭矢预制体。
+     * @param parent 挂载父节点。
+     * @param facing 水平朝向，1 向右，-1 向左。
+     * @param angleDeg 相对水平方向的偏转角，单位度，向上为正。
+     */
+    private spawnArrow(
+        prefab: Prefab,
+        parent: Node,
+        facing: number,
+        angleDeg: number,
+    ): void {
+        const arrowNode = instantiate(prefab);
         arrowNode.setParent(parent);
 
-        // 用世界坐标定位，避免父节点缩放/偏移影响生成点。
-        this.node.getWorldPosition(this.tempWorldPosition);
         arrowNode.setWorldPosition(
             this.tempWorldPosition.x + this.spawnOffsetX * facing,
             this.tempWorldPosition.y + this.spawnOffsetY,
@@ -159,7 +212,13 @@ export class ArrowLauncher extends CharacterAbility {
         // 由发射器统一覆盖弹道参数，方便一处调手感。
         projectile.speed = this.speed;
         projectile.lifetime = this.lifetime;
-        projectile.launch(new Vec2(facing, 0));
+
+        // 偏转角换算成方向向量；launch 内部会归一化，斜射不会变快。
+        const radians = (angleDeg * Math.PI) / 180;
+
+        projectile.launch(
+            new Vec2(facing * Math.cos(radians), Math.sin(radians)),
+        );
     }
 
     /**

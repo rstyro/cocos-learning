@@ -35,6 +35,21 @@ export class AttackState extends CharacterState {
     /** 本次攻击是否已经通知过 onAttackRelease，保证一次攻击只触发一次。 */
     private released = false;
 
+    /** 本次攻击使用的攻速倍率，进入攻击时锁定。 */
+    private speedScale = 1;
+
+    /**
+     * 把攻速倍率限制在合理范围，避免 0 或负数让动画和计时失效。
+     * @param value 配置里的攻速倍率。
+     */
+    private static clampSpeed(value: number): number {
+        if (!Number.isFinite(value) || value <= 0) {
+            return 1;
+        }
+
+        return Math.min(5, Math.max(0.2, value));
+    }
+
     /** 进入攻击：重置计时、通知能力、注册结束回调并播放攻击动画。 */
     public enter(context: ICharacterContext): void {
         this.elapsed = 0;
@@ -53,7 +68,14 @@ export class AttackState extends CharacterState {
             }
         };
 
-        context.animator.play(this.name, context.config.attackClip);
+        // 攻速倍率在进入攻击时锁定一次，避免攻击中途改数值导致节奏跳变。
+        this.speedScale = AttackState.clampSpeed(context.config.attackSpeedScale);
+
+        context.animator.play(
+            this.name,
+            context.config.attackClip,
+            this.speedScale,
+        );
     }
 
     /**
@@ -64,8 +86,11 @@ export class AttackState extends CharacterState {
     public update(context: ICharacterContext, dt: number): void {
         this.elapsed += dt;
 
+        // 把真实时间换算成“剪辑内时间”：攻速 2 倍时，走 0.2 秒相当于剪辑走了 0.4 秒。
+        const progress = this.elapsed * this.speedScale;
+
         // 到达生效瞬间，通知所有能力；每段攻击只通知一次。
-        if (!this.released && this.elapsed >= context.config.attackReleaseTime) {
+        if (!this.released && progress >= context.config.attackReleaseTime) {
             this.released = true;
 
             for (const ability of context.abilities) {
@@ -87,7 +112,8 @@ export class AttackState extends CharacterState {
             );
         }
 
-        const timeout = this.elapsed >= context.config.attackDuration;
+        // attackDuration 是剪辑自身的时长，也按剪辑内时间比较。
+        const timeout = progress >= context.config.attackDuration;
 
         // 动画未结束且兜底时间未到，继续停留在攻击状态。
         if (!this.animationFinished && !timeout) {

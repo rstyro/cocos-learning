@@ -80,6 +80,19 @@ export class CharacterConfig extends Component {
     public attackReleaseTime = 0.42;
 
     /**
+     * 攻击速度倍率。
+     *
+     * 1 = 原速，2 = 动作和节奏都快一倍（动画播放速度、放箭时机、收招时间同步加速）。
+     * 调它就是调“攻速”，不需要改 attackDuration 那串秒数。
+     * 运行时可随时改，下一次攻击立刻生效。
+     */
+    @property({
+        tooltip: '攻击速度倍率：1 = 原速，2 = 快一倍；运行时可实时修改',
+        range: [0.2, 5, 0.1],
+    })
+    public attackSpeedScale = 1;
+
+    /**
      * 攻击输入缓冲时间，单位秒。
      *
      * 例如玩家在攻击动画还没结束时提前按了攻击，

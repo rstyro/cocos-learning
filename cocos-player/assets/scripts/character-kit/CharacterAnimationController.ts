@@ -65,8 +65,13 @@ export class CharacterAnimationController extends Component {
      * 播放某个逻辑状态对应的动画。
      * @param state 逻辑状态名称。
      * @param clip 动画剪辑资源。
+     * @param playbackSpeed 播放速度倍率，1 为原速；用于攻击攻速调节。
      */
-    public play(state: CharacterStateName, clip: AnimationClip | null): void {
+    public play(
+        state: CharacterStateName,
+        clip: AnimationClip | null,
+        playbackSpeed = 1,
+    ): void {
         if (!this.animation || !clip) {
             console.warn(
                 `[CharacterAnimationController] 无法播放 ${state}：Animation 或 Clip 未配置。`,
@@ -84,6 +89,27 @@ export class CharacterAnimationController extends Component {
         this.currentState = state;
         this.currentClipName = clip.name;
         this.animation.play(clip.name);
+        this.applyPlaybackSpeed(clip.name, playbackSpeed);
+    }
+
+    /**
+     * 设置某个剪辑的播放速度。
+     *
+     * 必须在 play 之后调用：Animation 是播放时才创建 AnimationState 的，
+     * 提前 getState 会拿到 null。
+     * @param clipName 剪辑名。
+     * @param playbackSpeed 速度倍率，1 为原速。
+     */
+    private applyPlaybackSpeed(clipName: string, playbackSpeed: number): void {
+        if (!this.animation) {
+            return;
+        }
+
+        const state = this.animation.getState(clipName);
+
+        if (state) {
+            state.speed = playbackSpeed > 0 ? playbackSpeed : 1;
+        }
     }
 
     /**

@@ -142,7 +142,23 @@ export class MeleeSlash extends CharacterAbility {
 
 ---
 
-## 7. 常见坑
+## 7. 攻速与箭数（可实时调）
+
+两个参数是运行时可改的，改完下一发攻击就生效：
+
+| 参数 | 位置 | 含义 |
+| --- | --- | --- |
+| `attackSpeedScale` | `CharacterConfig` | 攻速倍率。1 = 原速，2 = 动作、放箭时机、收招全部快一倍（攻击动画播放速度同步加速） |
+| `arrowsPerShot` | `ArrowLauncher` | 每次攻击射几支箭，1 = 单发 |
+| `spreadAngle` | `ArrowLauncher` | 多发时的总散射角度，3 发 + 20 度 = -10 / 0 / +10 度 |
+
+`attackDuration`、`attackReleaseTime` 这两个时间**始终按剪辑内时间理解**：`AttackState` 会把真实经过时间乘上攻速再和它们比较，所以调攻速不需要改这两个秒数。
+
+想集中在一处调，可以用 `assets/scripts/ui/CombatTuner.ts`（调试面板，可整个删除）。它自己**不创建任何节点**，面板在编辑器里搭普通 UI，然后把四个 EditBox 拖进组件的 `arrowsInput / spreadInput / speedInput / moveInput` 即可：箭数 / 散射角 / 攻速 / 移速，边输入边生效，失焦会把越界值纠正回合法范围。移速填 0 表示跟随角色表（换人时用该角色自己的速度），填大于 0 就固定成这个值。
+
+---
+
+## 8. 常见坑
 
 - **剪辑找不到**：`resources` 包只包含 `assets/resources` 下的资源。剪辑放在 `assets/animations` 时必须登记进 `Visual` 的 `Animation` 剪辑列表，否则运行时报 `Bundle resources doesn't contain ...`。报错日志里会打印当前列表已有的剪辑名，可直接对照。
 - **攻击动画不结束**：attack 剪辑的 `Wrap Mode` 必须是 `Once`，`Loop` 会永远收不到 FINISHED，只能靠 `attackDuration` 兜底。
