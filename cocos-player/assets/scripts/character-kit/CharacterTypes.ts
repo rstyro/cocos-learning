@@ -6,13 +6,14 @@
  * 新手可以把它理解成角色模块之间的“合同”：
  * - 状态机只认识 CharacterStateName；
  * - 输入模块必须实现 ICharacterInput；
- * - 各个状态通过 ICharacterContext 访问移动、动画、配置和输入。
+ * - 能力模块继承 CharacterAbility（见 CharacterAbility.ts）；
+ * - 各个状态通过 ICharacterContext 访问移动、动画、配置、输入和能力列表。
  *
- * 这样做的好处是：以后新增触屏输入、手柄输入，或者新增受伤/死亡状态时，
- * 不需要把所有脚本都改一遍。
+ * 这套合同里刻意不出现“箭”“剑”这类具体战斗概念，
+ * 所以整个 character-kit 目录可以直接搬到别的项目里复用。
  */
 
-import type { ArrowLauncher } from '../combat/ArrowLauncher';
+import type { CharacterAbility } from './CharacterAbility';
 import type { CharacterAnimationController } from './CharacterAnimationController';
 import type { CharacterConfig } from './CharacterConfig';
 import type { CharacterMotor } from './CharacterMotor';
@@ -52,7 +53,7 @@ export enum MovementMode {
  * 输入源接口。
  *
  * 键盘、虚拟摇杆、手柄都可以实现这个接口。
- * 状态机只依赖 moveX 和 consumeAttack()，不关心输入来自哪里。
+ * 状态机只依赖 moveX、moveY 和 consumeAttack()，不关心输入来自哪里。
  */
 export interface ICharacterInput {
     /**
@@ -91,7 +92,7 @@ export interface ICharacterInput {
  * 状态机运行上下文。
  *
  * 每个状态在 enter/update/exit 时都会收到这个对象，
- * 然后通过它访问角色的配置、移动器、动画器和输入。
+ * 然后通过它访问角色的配置、移动器、动画器、输入和能力列表。
  */
 export interface ICharacterContext {
     /** 当前角色的动画、速度、攻击节奏等配置。 */
@@ -103,8 +104,13 @@ export interface ICharacterContext {
     /** 动画播放模块。 */
     readonly animator: CharacterAnimationController;
 
-    /** 弓箭发射模块：搭箭、放箭。 */
-    readonly arrows: ArrowLauncher;
+    /**
+     * 当前启用的能力列表。
+     *
+     * 状态机只负责在固定时间点逐个调用，不关心里面装的是弓箭、火球还是挥剑判定。
+     * 列表由 CharacterController 在切换角色时按角色表的 abilities 字段过滤。
+     */
+    readonly abilities: readonly CharacterAbility[];
 
     /** 输入模块。 */
     readonly input: ICharacterInput;

@@ -3,7 +3,13 @@
  * ------------------------------------------------------------
  * 攻击状态。
  *
- * 进入时播放 attack 动画，并监听动画结束事件。
+ * 进入时播放 attack 动画，并监听动画结束事件；同时把“攻击开始”
+ * 通知给当前启用的所有能力（CharacterAbility.onAttackBegin）。
+ *
+ * 动画走到 attackReleaseTime 的那一刻再通知一次“生效”
+ * （onAttackRelease）——远程角色在这里放箭，近战角色以后可以在这里开判定框。
+ * 状态机自己不知道任何具体战斗逻辑，所以这套代码换个游戏也能直接用。
+ *
  * 默认攻击期间锁定移动；如果配置允许攻击中移动，则按比例移动。
  *
  * 退出条件有两个：
@@ -20,24 +26,24 @@ import type { ICharacterContext } from '../CharacterTypes';
 export class AttackState extends CharacterState {
     public readonly name = CharacterStateName.Attack;
 
-    /** 已经过的攻击时间，用于兜底退出。 */
+    /** 已经过的攻击时间，用于生效判定和兜底退出。 */
     private elapsed = 0;
 
     /** 动画是否已经正常结束。 */
     private animationFinished = false;
 
-    /** 本次攻击是否已经放箭，保证一次攻击只射出一支箭。 */
-    private arrowReleased = false;
+    /** 本次攻击是否已经通知过 onAttackRelease，保证一次攻击只触发一次。 */
+    private released = false;
 
-    /** 进入攻击：重置计时、搭箭、注册结束回调并播放攻击动画。 */
+    /** 进入攻击：重置计时、通知能力、注册结束回调并播放攻击动画。 */
     public enter(context: ICharacterContext): void {
         this.elapsed = 0;
         this.animationFinished = false;
-        this.arrowReleased = false;
+        this.released = false;
 
-        // 远程角色才需要搭箭；近战角色只播动作。
-        if (context.config.hasRangedAttack) {
-            context.arrows.beginDraw();
+        // 通知能力“攻击开始了”，例如弓箭手在这里把箭搭到弓上。
+        for (const ability of context.abilities) {
+            ability.onAttackBegin(context);
         }
 
         // 动画结束时，AnimationController 会调用这个回调。
@@ -58,14 +64,13 @@ export class AttackState extends CharacterState {
     public update(context: ICharacterContext, dt: number): void {
         this.elapsed += dt;
 
-        // 到达放箭时间点就射出一支箭，只射一次；近战角色跳过。
-        if (
-            context.config.hasRangedAttack &&
-            !this.arrowReleased &&
-            this.elapsed >= context.config.arrowReleaseTime
-        ) {
-            this.arrowReleased = true;
-            context.arrows.release(context.motor.currentFacing);
+        // 到达生效瞬间，通知所有能力；每段攻击只通知一次。
+        if (!this.released && this.elapsed >= context.config.attackReleaseTime) {
+            this.released = true;
+
+            for (const ability of context.abilities) {
+                ability.onAttackRelease(context);
+            }
         }
 
         // 如果允许攻击中移动，则使用攻击移动速度比例。
@@ -73,10 +78,7 @@ export class AttackState extends CharacterState {
         const moveY = context.input.moveY;
         const hasMovement = moveX !== 0 || moveY !== 0;
 
-        if (
-            !context.config.lockMovementDuringAttack &&
-            hasMovement
-        ) {
+        if (!context.config.lockMovementDuringAttack && hasMovement) {
             context.motor.move(
                 moveX,
                 moveY,
@@ -94,19 +96,20 @@ export class AttackState extends CharacterState {
 
         // 攻击结束后根据当前输入决定回到行走还是待机。
         context.changeState(
-            hasMovement
-                ? CharacterStateName.Walk
-                : CharacterStateName.Idle,
+            hasMovement ? CharacterStateName.Walk : CharacterStateName.Idle,
         );
     }
 
-    /** 离开攻击状态时清空动画结束回调，并收起没射出去的箭。 */
+    /** 离开攻击状态时清空动画回调，并通知能力收尾。 */
     public exit(context: ICharacterContext): void {
         if (context.animator.onAnimationFinished) {
             context.animator.onAnimationFinished = null;
         }
 
-        // 幂等操作：已经放箭时这里只是再隐藏一次待发箭。
-        context.arrows.cancel();
+        // 通知能力“攻击结束了”。实现方要保证幂等：
+        // 已经放出去的箭不需要回收，这里只是把待发状态复位。
+        for (const ability of context.abilities) {
+            ability.onAttackEnd(context);
+        }
     }
 }

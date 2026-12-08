@@ -1,24 +1,35 @@
 /**
  * ArrowLauncher.ts
  * ------------------------------------------------------------
- * 弓箭发射模块。
+ * 弓箭能力（CharacterAbility 的一个实现）。
  *
  * 负责“搭箭 → 放箭”这两步视觉与生成：
- * 1. beginDraw()：把待发箭节点（nockedArrow）显示出来，看起来像搭在弓上；
- * 2. release()：隐藏待发箭，实例化箭矢预制体并按朝向飞出。
+ * 1. onAttackBegin：把待发箭节点（nockedArrow）显示出来，看起来像搭在弓上；
+ * 2. onAttackRelease：隐藏待发箭，实例化箭矢预制体并按朝向飞出；
+ * 3. onAttackEnd：兜底收箭，保证被打断时不会留一支悬空箭。
  *
- * 为什么做成独立组件而不是写进 AttackState：
- * 状态机只关心“什么时候该放箭”，不关心箭从哪生成、速度多少、层级挂哪。
- * 以后换贴图、换预制体、接对象池，都只改这个组件。
+ * 为什么做成独立能力组件：
+ * 状态机只负责在固定时间点广播钩子，不关心箭从哪生成、速度多少、层级挂哪。
+ * 其他角色（剑士、刺客）的 abilityKey 列表里没有 'arrow'，
+ * 切换角色时本组件会被 disable，于是永远不会搭箭放箭——
+ * 这就是“射箭能力不污染其他角色”的实现方式。
  */
 
-import { _decorator, Component, instantiate, Node, Prefab, Vec2, Vec3 } from 'cc';
+import { _decorator, instantiate, Node, Prefab, Vec2, Vec3 } from 'cc';
+import { CharacterAbility } from '../CharacterAbility';
+import type { ICharacterContext } from '../CharacterTypes';
 import { ArrowProjectile } from './ArrowProjectile';
 
 const { ccclass, property } = _decorator;
 
 @ccclass('ArrowLauncher')
-export class ArrowLauncher extends Component {
+export class ArrowLauncher extends CharacterAbility {
+    /**
+     * 能力标识，必须和 CharacterRoster 里 abilities 数组的字符串一致。
+     * 用字符串而不是类名，是因为构建压缩后类名会变。
+     */
+    public readonly abilityKey = 'arrow';
+
     /** 箭矢预制体；其根节点必须挂 ArrowProjectile 组件。 */
     @property({
         type: Prefab,
@@ -82,13 +93,26 @@ export class ArrowLauncher extends Component {
         this.setNockedVisible(false);
     }
 
-    /** 拉弓：把箭搭到弓上。由 AttackState 进入攻击时调用。 */
-    public beginDraw(): void {
+    /** 能力被启用/禁用时也收一次箭，避免切人后留下悬空箭。 */
+    protected onEnable(): void {
+        this.setNockedVisible(false);
+    }
+
+    /** 攻击开始：把箭搭到弓上。 */
+    public onAttackBegin(): void {
         this.setNockedVisible(true);
     }
 
-    /** 收箭：攻击被打断或结束时调用，幂等。 */
-    public cancel(): void {
+    /**
+     * 攻击生效：按角色当前朝向放出一支箭。
+     * @param context 角色上下文，用于读取朝向。
+     */
+    public onAttackRelease(context: ICharacterContext): void {
+        this.release(context.motor.currentFacing);
+    }
+
+    /** 攻击结束：兜底收箭，幂等。 */
+    public onAttackEnd(): void {
         this.setNockedVisible(false);
     }
 

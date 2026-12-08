@@ -68,27 +68,16 @@ export class CharacterConfig extends Component {
     public attackDuration = 0.67;
 
     /**
-     * 放箭时间点，单位秒，从攻击动画开始算起。
+     * 攻击动作的“生效瞬间”，单位秒，从攻击动画开始算起。
      *
-     * 弓箭手攻击动画共 8 帧、12fps，约 0.667 秒。
-     * 这里默认 0.42 秒（约第 5 帧，松手瞬间），
-     * 如果箭矢明显早于或晚于松手动作，只调这个数值即可。
+     * 这个时间点会触发所有已启用能力的 onAttackRelease()：
+     * 弓箭手在这里放箭，剑士以后可以在这里开挥剑判定框。
+     * 所以它属于角色模块的通用参数，不含任何“箭”的语义。
      */
     @property({
-        tooltip: '放箭时间点（秒），从攻击动画开始算；应小于 attackDuration',
+        tooltip: '攻击生效瞬间（秒），从攻击动画开始算；应小于 attackDuration',
     })
-    public arrowReleaseTime = 0.42;
-
-    /**
-     * 是否远程攻击。
-     *
-     * 为 false 时攻击状态不会搭箭、不会生成箭矢，
-     * 适合剑士、刺客这类近战角色（近战判定后续单独接）。
-     */
-    @property({
-        tooltip: '是否远程攻击：为 false 时攻击不生成箭矢',
-    })
-    public hasRangedAttack = true;
+    public attackReleaseTime = 0.42;
 
     /**
      * 攻击输入缓冲时间，单位秒。

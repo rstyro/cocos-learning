@@ -38,15 +38,18 @@
       },
       {
         "__id__": 20
+      },
+      {
+        "__id__": 22
       }
     ],
     "_prefab": {
-      "__id__": 22
+      "__id__": 24
     },
     "_lpos": {
       "__type__": "cc.Vec3",
-      "x": 0,
-      "y": 0,
+      "x": -98.917,
+      "y": -130.007,
       "z": 0
     },
     "_lrot": {
@@ -180,6 +183,30 @@
       },
       {
         "__uuid__": "6416da9c-486f-4b97-bd42-cf7d61d68028",
+        "__expectedType__": "cc.AnimationClip"
+      },
+      {
+        "__uuid__": "6afb1fb2-3b1c-49b2-8cc8-ddbdcad938bb",
+        "__expectedType__": "cc.AnimationClip"
+      },
+      {
+        "__uuid__": "3bfec6b1-4b9a-448a-8145-12de4ab4b439",
+        "__expectedType__": "cc.AnimationClip"
+      },
+      {
+        "__uuid__": "847d8722-837d-4583-a02e-097307cddbcc",
+        "__expectedType__": "cc.AnimationClip"
+      },
+      {
+        "__uuid__": "89bc8d01-5529-4d5d-b2dc-79f622c09987",
+        "__expectedType__": "cc.AnimationClip"
+      },
+      {
+        "__uuid__": "16309911-ced6-4a92-9820-7005ec4d9f78",
+        "__expectedType__": "cc.AnimationClip"
+      },
+      {
+        "__uuid__": "28e5e741-0e49-4989-b648-8a47df63b66b",
         "__expectedType__": "cc.AnimationClip"
       }
     ],
@@ -358,6 +385,7 @@
     "movementMode": 0,
     "attackDuration": 0.67,
     "arrowReleaseTime": 0.42,
+    "hasRangedAttack": true,
     "attackInputBuffer": 0.15,
     "lockMovementDuringAttack": true,
     "attackMoveSpeedScale": 0,
@@ -410,6 +438,34 @@
     "fileId": "70pQ7mH69D2Y3Px/kYIY4i"
   },
   {
+    "__type__": "2e49dIcS4NGLaF/TVtt+4eX",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "__prefab": {
+      "__id__": 23
+    },
+    "arrowPrefab": {
+      "__uuid__": "47236df3-7f64-44f7-903d-9debb9fa7475",
+      "__expectedType__": "cc.Prefab"
+    },
+    "nockedArrow": null,
+    "spawnOffsetX": 26,
+    "spawnOffsetY": 12,
+    "speed": 900,
+    "lifetime": 1.5,
+    "projectileParent": null,
+    "_id": ""
+  },
+  {
+    "__type__": "cc.CompPrefabInfo",
+    "fileId": "e5kDqMfhlFEoorOddJseZl"
+  },
+  {
     "__type__": "cc.PrefabInfo",
     "root": {
       "__id__": 1
@@ -418,7 +474,6 @@
       "__id__": 0
     },
     "fileId": "f3BZeBGSNCUYX8QqbCQHmY",
-    "instance": null,
     "targetOverrides": null
   }
 ]
