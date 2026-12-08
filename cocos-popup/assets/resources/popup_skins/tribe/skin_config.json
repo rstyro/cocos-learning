@@ -1,0 +1,59 @@
+{
+  "name": "tribe",
+  "panel": {
+    "spriteFrame": "panel",
+    "border": [
+      60,
+      60,
+      60,
+      60
+    ]
+  },
+  "contentBg": {
+    "spriteFrame": "content_bg",
+    "border": [
+      32,
+      32,
+      32,
+      32
+    ]
+  },
+  "mask": {
+    "color": "#000000",
+    "alpha": 170
+  },
+  "title": {
+    "font": "",
+    "color": "#F2DCA8",
+    "fontSize": 30
+  },
+  "content": {
+    "textColor": "#EFE1C4",
+    "fontSize": 24
+  },
+  "buttons": {
+    "primary": {
+      "normal": "btn_primary_normal",
+      "pressed": "btn_primary_pressed",
+      "disabled": "btn_primary_disabled"
+    },
+    "secondary": {
+      "normal": "btn_secondary_normal",
+      "pressed": "btn_secondary_pressed",
+      "disabled": "btn_secondary_disabled"
+    }
+  },
+  "close": {
+    "spriteFrame": "btn_close"
+  },
+  "icons": {
+    "success": "icon_success",
+    "fail": "icon_fail",
+    "warning": "icon_warning"
+  },
+  "audio": {
+    "open": "popup_open",
+    "close": "popup_close",
+    "click": "btn_click"
+  }
+}

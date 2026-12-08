@@ -1,6 +1,7 @@
-import { _decorator, Component, Prefab } from 'cc';
-const { ccclass, property } = _decorator;
-import { PopupManager } from '../popup_kit/scripts/core/PopupManager';
+import {_decorator, Component, Prefab} from 'cc';
+
+const {ccclass, property} = _decorator;
+import {PopupManager} from '../popup_kit/scripts/core/PopupManager';
 
 /** 帮助中心的演示文案。真实项目里换成配置表 / 语言包读取即可。 */
 const HELP_TEXT = `· 移动：WASD 或方向键
@@ -15,20 +16,20 @@ const HELP_TEXT = `· 移动：WASD 或方向键
 
 /** 奖励演示数据 */
 const REWARD_ITEMS = [
-    { id: 1001, name: '金币', count: 500 },
-    { id: 1001, name: '砖石', count: 500 },
-    { id: 1001, name: '金币', count: 50 },
-    { id: 1001, name: '金币', count: 100 },
-    { id: 1001, name: '金币', count: 50 },
-    { id: 1001, name: '金币', count: 500 },
-    { id: 1001, name: '金币', count: 50 },
-    { id: 1001, name: '金币', count: 50 },
-    { id: 1002, name: '强化石', count: 12 },
-    { id: 1002, name: '强化石', count: 12 },
-    { id: 1003, name: '体力药剂', count: 3 },
-    { id: 1003, name: '体力药剂', count: 3 },
-    { id: 1004, name: '限定皮肤「雪夜」', count: 1 },
-    { id: 1004, name: '限定皮肤「雪夜」', count: 1 },
+    {id: 1001, name: '金币', count: 500},
+    {id: 1001, name: '砖石', count: 500},
+    {id: 1001, name: '金币', count: 50},
+    {id: 1001, name: '金币', count: 100},
+    {id: 1001, name: '金币', count: 50},
+    {id: 1001, name: '金币', count: 500},
+    {id: 1001, name: '金币', count: 50},
+    {id: 1001, name: '金币', count: 50},
+    {id: 1002, name: '强化石', count: 12},
+    {id: 1002, name: '强化石', count: 12},
+    {id: 1003, name: '体力药剂', count: 3},
+    {id: 1003, name: '体力药剂', count: 3},
+    {id: 1004, name: '限定皮肤「雪夜」', count: 1},
+    {id: 1004, name: '限定皮肤「雪夜」', count: 1},
 ];
 
 
@@ -79,10 +80,10 @@ export class TestScript extends Component {
         await PopupManager.instance.open({
             title: '退出关卡',
             contentPrefab: this.confirmPrefab,
-            params: { text: '当前进度会自动保存，确定要退出本关吗？', icon: 'warning' },
+            params: {text: '当前进度会自动保存，确定要退出本关吗？', icon: 'warning'},
             actions: [
-                { text: '确定退出', style: 'primary', onClick: () => console.log('[Demo] 确认退出') },
-                { text: '继续游戏', style: 'secondary' },
+                {text: '确定退出', style: 'primary', onClick: () => console.log('[Demo] 确认退出')},
+                {text: '继续游戏', style: 'secondary'},
             ],
             clickToClose: false,
             key: 'confirm-demo',
@@ -97,11 +98,61 @@ export class TestScript extends Component {
         await PopupManager.instance.open({
             title: '获得奖励',
             contentPrefab: this.rewardPrefab,
-            params: { items: REWARD_ITEMS },
+            params: {items: REWARD_ITEMS},
             actions: 'ok',
             scroll: true,
             clickToClose: false,
             key: 'reward-demo',
+        });
+    }
+
+    /** 奖励格子：内容自己按数据生成 N 个格子，条目多时自动滚动 */
+    async openChristmasSkin() {
+        await this.ensureInit();
+        if (!this.rewardPrefab) return;
+
+        await PopupManager.instance.open({
+            title: '测试切换皮肤',
+            contentPrefab: this.rewardPrefab,
+            params: {
+                items: [
+                    { id: 1, name: '圣诞袜',   count: 20 },
+                    { id: 2, name: '圣诞帽',   count: 50 },
+                    { id: 3, name: '圣诞树',   count: 10 },
+                    { id: 4, name: '拐杖糖',   count: 200 },
+                    { id: 5, name: '姜饼人',   count: 120 },
+                    { id: 6, name: '平安果',   count: 88 },
+                    { id: 7, name: '铃铛',     count: 66 },
+                    { id: 8, name: '礼物盒',   count: 30 }]
+            },
+            // 换肤示例：圣诞皮肤与 default 结构完全一致，只换 skin 名即可
+            skin: 'christmas',
+            actions: [
+                {text: '确定认领', style: 'primary', onClick: () => console.log('[Demo] 确认退出')},
+                {text: '取消', style: 'secondary'},
+            ],
+            scroll: true,
+            clickToClose: false,
+            key: 'christmas-demo',
+        });
+    }
+
+    // 原始部落皮肤
+    async openTribeDemo() {
+        await this.ensureInit();
+        if (!this.rewardPrefab) return;
+
+        await PopupManager.instance.open({
+            title: '玩法介绍',
+            skin:'tribe',
+            contentText: HELP_TEXT,
+            actions: [
+                {text: '确定', style: 'primary', onClick: () => console.log('[Demo] 确认退出')},
+                {text: '了解更多', style: 'secondary'},
+            ],
+            scroll: true,
+            clickToClose: true,
+            key: 'tribe-demo',
         });
     }
 
