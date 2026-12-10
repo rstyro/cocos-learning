@@ -665,22 +665,62 @@ Visual
 对外只暴露一个入口：
 
 ```ts
-public launch(directionX: number, directionY = 0): void
+public launch(directionX: number, directionY = 0, customSpeed?: number): void
 ```
 
-调用方只回答"往哪飞"，不用管速度、存活时间、镜像。内部做三件事：
+调用方只回答"往哪飞、多快"，不用管存活时间、镜像、贴图旋转。内部四步：
 
 ```ts
-// 1. 归一化：斜射 (1,1) 长度是 1.414，不处理会比水平射快 41%
+// 1. 校验速度：只接受有限正数，想反着飞请把 directionX 传成 -1
+if (customSpeed !== undefined) {
+    if (Number.isFinite(customSpeed) && customSpeed > 0) this.speed = customSpeed;
+    else console.warn(`[Demo1_Arrow] 速度必须是正数，收到 ${customSpeed}，已忽略。`);
+}
+
+// 2. 归一化：斜射 (1,1) 长度是 1.414，不处理会比水平射快 41%
 const length = Math.hypot(directionX, directionY);
-this.direction.set(directionX / length, directionY / length);
+this.direction.set(directionX / length, directionY / length);   // length 为 0 时单独兜底成向右
 
-// 2. 镜像：贴图默认朝右，朝左飞时翻转节点
-this.node.setScale(this.direction.x < 0 ? -1 : 1, 1, 1);
+// 3. 摆正姿态：位移方向 ≠ 贴图朝向
+this.updateAim();
 
-// 3. 开始计时
+// 4. 开始计时
 this.remainingLife = this.lifetime;
 ```
+
+第 3 步单独看：
+
+```ts
+private updateAim(): void {
+    // θ = 速度矢量的角度，也就是"箭该指哪"
+    const theta = Math.atan2(this.direction.y, this.direction.x) * RAD_TO_DEG;
+
+    const mirrored = this.direction.x < 0;
+    this.node.setScale(mirrored ? -1 : 1, 1, 1);
+    this.node.angle = mirrored ? theta - 180 : theta;
+}
+```
+
+**先弄清一个误会：轨迹一直是直线。** `direction` 在发射时算好就再没变过，`update` 里每帧只是沿它线性加分，既没有加速度也没有重力，所以箭的位置永远落在"出箭点 + t × 方向"这条直线上。补角度**不会**让它在空间里拐弯，补角度只是让箭身躺到这条直线上。
+
+不补角度时看到的现象叫"斜着平移"：位置斜着走，但图片永远朝右，箭像是被人横着搬过去。补了角度之后，箭尾、箭头和位移方向三点共线，也就是你要的"从箭尾经箭头延长出去"。
+
+**为什么镜像要减 180°。** 引擎的变换顺序是"先缩放、再旋转"，世界方向 = \(R(\theta_{\text{node}}) \cdot S \cdot (1, 0)\)：
+
+- 不镜像，\(S = (1, 1)\)：世界方向就是 \(\theta_{\text{node}}\)，直接取 \(\theta\)；
+- 镜像后 \(S = (-1, 1)\)：本地朝右的向量被翻成朝左，整体多转了 180°，所以要把这 180° 减回去。
+
+| `direction` | `scale.x` | `angle` | 视觉朝向 |
+| --- | --- | --- | --- |
+| `(1, 0)` 右 | 1 | 0° | 0°，朝右 |
+| `(-1, 0)` 左 | -1 | 0° | 180°，朝左 |
+| `(0.707, 0.707)` 右上 | 1 | 45° | 45°，朝右上 |
+| `(-0.707, 0.707)` 左上 | -1 | −45° | 135°，朝左上 |
+| `(-0.707, -0.707)` 左下 | -1 | −315° | 225°，朝左下（−315° 与 45° 是同一朝向，引擎不要求落在 ±180° 内） |
+
+`Math.atan2` 返回**弧度**，`node.angle` 要的是**度**，所以必须乘 `180 / Math.PI`，少这一步箭只会被转 0.785°，肉眼看不出来。
+
+> 如果不在乎箭头上下翻转（36×10 的细箭几乎看不出），可以把镜像整段删掉，只留一行 `this.node.angle = theta;`，逻辑最简单，代价是水平朝左射时箭的羽毛会上下颠倒。
 
 每帧只做"推进 + 倒计时"：
 
@@ -701,16 +741,18 @@ protected update(deltaTime: number): void {
 }
 ```
 
-四个刻意的设计：
+六个刻意的设计：
 
 | 决定 | 为什么 |
 | --- | --- |
 | `remainingLife` 初始为 0，未发射直接 `return` | 在编辑器里预览预制体时箭不会乱飞；被当静态装饰摆放也不会跑 |
 | 方向归一化 | 否则斜射比水平快，和角色移动是同一个坑 |
+| 姿态与轨迹分开算 | 位置对了但图不转，斜射看起来像"横着飘" |
+| 速度只收有限正数，非法值告警但不中断发射 | `range` 只约束属性检查器，管不住代码；`NaN` 混进坐标后极难排查 |
 | 用节点 `scale` 镜像，不依赖 Sprite | 换成飞刀、火球照样能用，也不会和 Sprite 的 `sizeMode` 互相影响 |
 | 到点 `destroy()`，暂不做对象池 | 现在数量少，简单优先；箭一多再改成池化，对外接口不变 |
 
-> `speed`、`lifetime` 放在预制体上，运行时改这两项就换了手感，不需要碰代码。
+> `speed`、`lifetime` 放在预制体上，运行时改这两项就换了手感，不需要碰代码。第三个参数 `customSpeed` 是可选的覆盖值，传了就临时改这一支箭的速度，不传就沿用预制体配置。
 
 ### 15.5 接回 Demo1
 
@@ -799,6 +841,14 @@ protected onDisable(): void {
 | 箭飞得慢、看起来像在飘 | 预制体 `Demo1_Arrow.speed` | 900 → 1400 |
 | 箭飞太远、屏幕外还在算 | 预制体 `Demo1_Arrow.lifetime` | 1.5 → 0.9 |
 
+想让箭斜着射（比如打天上的鸟），不需要改组件，调用时把第二个参数传上去就行：
+
+```ts
+arrow.launch(this.facing, 0.6, 1200);   // 向右上 31° 左右，速度 1200
+```
+
+`launch` 内部会归一化，所以 `(1, 0.6)` 和 `(0.86, 0.5)` 飞出来是一回事；角度和速度互不干扰，不用为了"斜着飞"去调速度。
+
 `arrowReleaseTime` 按攻击剪辑的帧率微调最自然：`demo1_attack` 是 8 fps，每帧 0.125 秒，所以 0.375 / 0.5 / 0.625 正好对应"第 3 / 4 / 5 帧"。
 
 ### 15.7 弓箭专项排错
@@ -810,6 +860,8 @@ protected onDisable(): void {
 | 箭从身体中间冒出来 | `arrowOffsetX` 太小 | 加大到 40 左右 |
 | 箭黏在角色身上一起走 | 生成时父节点是 Player | 必须 `setParent(this.node.parent)` |
 | 箭朝反方向飞 | 传入的方向符号不对 | 确认传的是 `this.facing`（±1） |
+| 斜着飞，但箭身还是横的 | 没设 `node.angle` | 调 `updateAim()`，见 15.4 |
+| 箭头朝前、身体倒着飘 | 速度传了负数 | 速度只能是正数，反向请改 `directionX` |
 | 箭永远不消失 | `lifetime` 太大，或组件被禁用 | 检查预制体与组件状态 |
 | 箭生成在屏幕中心 | 没调 `getPosition` 就用了 `tempPosition` | 见第 5.3 节 |
 | 连按 J 出了两支 | `isAttacking` 被提前清空 | 检查 FINISHED 回调 |
@@ -819,7 +871,7 @@ protected onDisable(): void {
 
 1. **命中判定**：给箭加 `BoxCollider2D` 并设为触发器，或在 `Demo1_Arrow.update` 里和敌人做距离检测，命中后 `this.node.destroy()`。
 2. **多发扇形**：`spawnArrow` 里循环 3 次，方向改成 `(facing * cosθ, sinθ)`，θ 取 -10° / 0° / +10°。
-3. **抛物线**：给 `Demo1_Arrow` 加一个 `gravity`，每帧 `this.direction.y -= gravity * deltaTime` 再乘速度。
+3. **抛物线**：给 `Demo1_Arrow` 加一个 `gravity`，每帧 `this.direction.y -= gravity * deltaTime` 再乘速度；同时把 `updateAim()` 挪到 `update` 里每帧调用，否则箭会斜着飞却一直朝同一个方向指。
 4. **对象池**：箭多到影响性能时，把 `destroy()` 换成"回收 + 重置 `remainingLife`"，`launch()` 时从池里取。
 
 ---
