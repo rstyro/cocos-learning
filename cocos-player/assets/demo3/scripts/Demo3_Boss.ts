@@ -47,6 +47,7 @@ const ARENA_MARGIN = 90;
  *    - 比 `keepDistance + distanceSlack` 远 → 朝玩家走；
  *    - 比 `keepDistance - distanceSlack` 近 → 后退拉开；
  *    - 在带内 → 绕着玩家侧向走位（斜着慢慢绕，看起来在"找角度"）；
+ *    - 这条带子的中心和半宽都会被 `attackRange * 0.75` 夹住，改小射程不会出现"绕着圈永远不开火"。
  * 4. 在 `attackRange` 内且冷却到点 → 拉弓 → 放箭；
  * 5. 拉弓期间锁移动、锁动画，让它看起来是在瞄准而不是边走边射。
  *
@@ -379,8 +380,15 @@ export class Demo3_Boss extends Component implements Hurtable {
         // 朝向跟着玩家走，和玩家一致：朝左镜像。
         this.applyFacing(deltaX);
 
-        const inner = this.keepDistance - this.distanceSlack;
-        const outer = this.keepDistance + this.distanceSlack;
+        // 舒适区的中心与半宽都要被射程压住。
+        // 不压会出事：侧向绕圈只有切向分量、没有径向修正，半径一旦停在射程之外，
+        // 它就会绕着玩家一直转圈——既"在带内"不靠近，又"超出射程"不开火，看起来像找不到人。
+        // 取 0.75 是给松手前的收势留余量：弓拉到 0.3 秒才松，这段时间玩家可能又退了一点。
+        const rangeCap = this.attackRange > 0 ? this.attackRange * 0.75 : this.keepDistance;
+        const desired = Math.min(this.keepDistance, rangeCap);
+        const slack = Math.min(this.distanceSlack, desired * 0.3);
+        const inner = desired - slack;
+        const outer = desired + slack;
 
         let moveX = 0;
         let moveY = 0;

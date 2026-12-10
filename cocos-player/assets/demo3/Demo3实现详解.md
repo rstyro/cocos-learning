@@ -99,6 +99,25 @@ BOSS 不是直冲脸，它有自己的舒适区（`keepDistance` ± `distanceSla
 
 位置最后会被 `node.parent` 的 `UITransform` 夹在场地内（留 `ARENA_MARGIN` 边距），不然它会一边追一边走出屏幕。
 
+**这条带子会被射程夹住**，这是踩过的坑：把 `attackRange` 从 640 调到 300 后，BOSS 会一直打不到人。原因是舒适区上限仍然是 370，比射程大；而侧向绕圈只有切向分量、没有径向修正，半径一旦停在 350，距离就永远是 350——它认为"在带内不用靠近"，同时"超出射程不开火"，于是绕着玩家转圈不动手。
+
+现在的算法是让舒适区跟着射程缩：
+
+```ts
+const desired = Math.min(this.keepDistance, this.attackRange * 0.75);
+const slack = Math.min(this.distanceSlack, desired * 0.3);
+```
+
+取 0.75 而不是 1.0，是给拉弓那 0.3 秒留余量——松手时玩家可能已经又退开一截，贴着射程边缘开火大概率落空。改完后的对照：
+
+| `attackRange` | 舒适区 | 是否在射程内 |
+| --- | --- | --- |
+| 300 | 157 ~ 293 | 是 |
+| 400 | 230 ~ 370 | 是 |
+| 640（默认） | 230 ~ 370 | 是 |
+
+也就是说：射程 ≥ 400 时行为与原来完全一致，只有把射程压到 400 以下，BOSS 才会自动改打贴身战。
+
 ### 2. 朝向靠镜像，靠不靠得住看 `facing`
 
 `facing` 只取 ±1，靠 `visual.setScale(facing, 1, 1)` 翻转贴图。翻的是 `Visual` 子节点而不是根节点——根节点缩放到 0 会被判定为"倒地"，两者不能混用。
@@ -225,7 +244,7 @@ Player3 / Boss3
 | --- | --- | --- |
 | `maxHp` | 300 | 血量（约 25 箭） |
 | `moveSpeed` | 150 | 走位速度 |
-| `keepDistance` / `distanceSlack` | 300 / 70 | 舒适区中心与容差 |
+| `keepDistance` / `distanceSlack` | 300 / 70 | 舒适区中心与容差；两者都会被 `attackRange × 0.75` 夹住 |
 | `attackRange` | 640 | 开火门槛，同时就是它箭的射程 |
 | `attackInterval` | 1.5 | 射击间隔 |
 | `arrowCount` / `enragedArrowCount` | 1 / 3 | 常态与狂暴箭数 |
