@@ -158,6 +158,10 @@ private readonly arrowRecycler = (node: Node): void => {
 | `RingWhiteInner` | 34×34 | 填充 米白 | `fill()` |
 | `RingBullseye` | 17×17 | 填充 红 | `fill()` |
 | `RingEdge` | 76×76 | `lineWidth` 3 + 描边 深灰 | `stroke()` |
+| `HpBar` | 64×12 | — | 纯容器，位置 (0, -56)，不画东西 |
+| `HpBar/HpFrame` | 64×12 | `lineWidth` 2 + 描边 深灰 | `stroke()` |
+| `HpBar/HpBg` | 60×8 | 填充 深灰 | `fill()` |
+| `HpBar/HpFill` | 60×8 | 填充 绿/橙/红 | `fill()`，宽度按血量比例 |
 
 `Demo2_Target.drawRings()` 只做一件很薄的事：遍历子节点，把每个 `UITransform` 的尺寸画成一个圆，颜色直接用子节点 `Graphics` 上已经配好的值——`lineWidth > 0` 的走 `stroke()`，其余走 `fill()`。除此之外它不关心靶子长什么样。
 
@@ -185,6 +189,20 @@ private readonly arrowRecycler = (node: Node): void => {
 tween(this.node).to(0.16, { scale: new Vec3(0, 0, 1) }, { easing: 'quadIn' }).start();
 this.scheduleOnce(this.respawn, this.respawnDelay);
 ```
+
+### 3. 血条跟着血量走
+
+血条是 `HpBar` 这一组三个薄矩形，位置在靶子下方 56 像素：`HpFrame` 描个框、`HpBg` 铺一条深灰槽、`HpFill` 按比例画彩色填充。框和槽跟血量无关，`onLoad` 里画一次；掉血只重画 `HpFill` 一根。
+
+```ts
+const ratio = this.maxHp > 0 ? Math.max(0, Math.min(1, this.hp / this.maxHp)) : 0;
+this.hpFill.fillColor = ratio > 0.6 ? 绿 : ratio > 0.3 ? 橙 : 红;
+this.paintRect(this.hpFill, ratio);   // rect(-30, -4, 60 * ratio, 8)
+```
+
+宽度从左边固定、往右缩，是因为矩形起点固定在 `-30`，只改宽度——锚点居中也不会出现"两头一起缩"的怪相。描边层往里缩了半个线宽，线条不会溢出节点边界。
+
+`maxHp` 是 3 的时候血条只有三格，橙档基本一闪而过就被击倒；把 `maxHp` 调到 5～10，绿→橙→红的过渡才看得完整。
 
 ### 命中判定
 
@@ -248,17 +266,18 @@ const tipY = position.y + this.direction.y * this.tipLength;
 ## 九、验收步骤
 
 1. 打开 `assets/demo2/Demo2_Scene.scene`，Canvas 下应当有 `Player2` 和 `Target1`/`Target2`/`Target3` 三个靶子，右侧一竖排，打开就能看见。
-2. 双击 `prefabs/Target.prefab` 进预制体编辑，五个圆环子节点都在，改尺寸或颜色会立刻反映到场景里的三个实例上。
-3. 运行：默认 1.7 发/秒、单发，按住 `J`，中间那个靶子会被连续命中，HUD 的“命中”递增。
-4. 按两下 `2`（箭数变成 3）：一次齐射三支箭，上下两个靶子也开始掉血；连按三次命中后靶子缩没，1.2 秒后弹回来。
-5. 连按 `1` 五六次：攻速肉眼可见地变快，动画也跟着加速；此时再按住 `J`，应当**始终能射出箭**，不会出现按键无反应——这就是和 Demo1 最本质的区别。
-6. 按 `3` 回到初始参数，命中数清零。
+2. 双击 `prefabs/Target.prefab` 进预制体编辑，五个圆环子节点和 `HpBar`（含 `HpFrame`/`HpBg`/`HpFill`）都在，改尺寸或颜色会立刻反映到场景里的三个实例上。
+3. 运行：默认 1.7 发/秒、单发，按住 `J`，中间那个靶子被连续命中，**血条一格一格往左缩**，HUD 的“命中”递增。
+4. 把 `Target.prefab` 上的 `maxHp` 改成 6 再看：血条从绿掉到橙、再到红，空了才击倒，1.2 秒后满血弹回来。
+5. 按两下 `2`（箭数变成 3）：一次齐射三支箭，上下两个靶子也开始掉血；连按三次命中后靶子缩没，1.2 秒后弹回来。
+6. 连按 `1` 五六次：攻速肉眼可见地变快，动画也跟着加速；此时再按住 `J`，应当**始终能射出箭**，不会出现按键无反应——这就是和 Demo1 最本质的区别。
+7. 按 `3` 回到初始参数，命中数清零。
 
 ---
 
 ## 十、已知取舍
 
-- **没有伤害数值**：靶子只有“命中次数”，没有血量条和伤害浮动。要做数值成长（攻击力、暴击）应该另开一层，不要塞进 `Demo2.ts`。
+- **没有伤害数值**：血条反映的是“还能挨几次命中”，不是真实的血量伤害浮动。要做数值成长（攻击力、暴击）应该另开一层，不要塞进 `Demo2.ts`，`takeHit()` 加个 `damage` 参数即可。
 - **箭不会插在靶子上**：命中即回收，没有残留。要“钉住”的效果得单独做一个装饰节点，且要注意它不能参与命中判定。
 - **散射是均匀的**：`spreadAngle` 固定，没有随机抖动。想要更自然的手感，可以在 `fireVolley()` 里给每个 `offset` 加一点 `Math.random()`，但注意随机值不要影响 `count = 1` 的退化路径。
 - **靶面是圆形描边**：没有贴图，也没有序列帧。图形靠 Graphics 现画，好处是零美术资源、改配色改尺寸都很快，坏处是没法做质感（木纹、纸靶、磨损）。真要换成贴图靶，把 `RingWhite` 换成 `Sprite` 即可，`hitTest` / `takeHit` 那套接口原样不动。
