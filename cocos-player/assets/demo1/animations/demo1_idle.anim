@@ -11,7 +11,7 @@
     "speed": 1,
     "wrapMode": 2,
     "enableTrsBlending": false,
-    "_duration": 0.6666666666666666,
+    "_duration": 0.5833333333333334,
     "_hash": 500763545,
     "_tracks": [
       {
@@ -67,11 +67,9 @@
       0.25,
       0.3333333333333333,
       0.4166666666666667,
-      0.5,
-      0.5833333333333334
+      0.5
     ],
     "_values": [
-      null,
       {
         "__uuid__": "dd110975-74a6-427a-bd23-6caf6f530dbb@f9941",
         "__expectedType__": "cc.SpriteFrame"

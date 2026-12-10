@@ -6,12 +6,15 @@ import {
     EventKeyboard,
     Input,
     input,
+    instantiate,
     KeyCode,
     Node,
+    Prefab,
     UITransform,
     Vec3,
     view,
 } from 'cc';
+import { Demo1_Arrow } from './Demo1_Arrow';
 
 const { ccclass, property } = _decorator;
 
@@ -75,6 +78,22 @@ export class Demo1 extends Component {
     /** 攻击期间是否锁住移动；关掉就是「边走边砍」。 */
     @property({ tooltip: '攻击期间禁止移动' })
     public lockMoveWhenAttacking = false;
+
+    /** 箭矢预制体；留空则攻击时不射箭。 */
+    @property({ type: Prefab, tooltip: '箭矢预制体（assets/demo1/prefabs/Arrow.prefab）' })
+    public arrowPrefab: Prefab | null = null;
+
+    /** 出箭点相对角色中心的水平偏移，会按朝向自动镜像。 */
+    @property({ tooltip: '出箭点水平偏移（像素）' })
+    public arrowOffsetX = 32;
+
+    /** 出箭点相对角色中心的垂直偏移。 */
+    @property({ tooltip: '出箭点垂直偏移（像素）' })
+    public arrowOffsetY = 6;
+
+    /** 攻击开始后第几秒放箭，对应攻击动画里的「松手帧」。 */
+    @property({ tooltip: '攻击开始后多少秒放箭（秒）' })
+    public arrowReleaseTime = 0.45;
 
     /** 左移键：A 或 ←。 */
     private static readonly LEFT_KEYS = [KeyCode.KEY_A, KeyCode.ARROW_LEFT];
@@ -147,16 +166,20 @@ export class Demo1 extends Component {
 
         // 组件被禁用时键可能还按着，不清理会“卡键”：松开后依然一直走。
         this.pressedKeys.clear();
+
+        // 取消还没到点的放箭回调，避免禁用后凭空射出一支箭。
+        this.unscheduleAllCallbacks();
     }
 
 
     protected onDestroy(): void {
-        //
         this.animation?.off(
             Animation.EventType.FINISHED,
             this.onAnimationFinished,
             this,
         );
+
+        this.unscheduleAllCallbacks();
     }
 
     /**
@@ -324,6 +347,52 @@ export class Demo1 extends Component {
         this.isAttacking = true;
         this.currentClip = this.attackClip;
         this.animation.play(this.attackClip);
+
+        // 不立刻出箭：等动画播到松手那一帧再生成，看起来才是「射出去」的。
+        this.scheduleOnce(this.spawnArrow, this.arrowReleaseTime);
+    }
+
+    /**
+     * 在角色身前生成一支箭，并交给 Demo1_Arrow 自己去飞。
+     *
+     * Demo1 只决定「何时、在哪、往哪」，
+     * 速度、存活时间、贴图镜像这些都由箭自己负责。
+     */
+    private spawnArrow(): void {
+        if (!this.arrowPrefab) {
+            console.warn('[Demo1] 没有配置 arrowPrefab，跳过射箭。');
+            return;
+        }
+
+        // 箭挂在 Canvas 下，不能挂在 Player 下，否则会跟着角色走、跟着翻转。
+        const parent = this.node.parent;
+
+        if (!parent) {
+            return;
+        }
+
+        const arrowNode = instantiate(this.arrowPrefab);
+        arrowNode.setParent(parent);
+
+        // 获取player1的本地坐标（即相对父节点 Canvas 的位置），写入到tempPosition变量
+        this.node.getPosition(this.tempPosition);
+        // 角色和箭是同一个父节点，坐标系相同，可以直接相加。
+        arrowNode.setPosition(
+            this.tempPosition.x + this.arrowOffsetX * this.facing,
+            this.tempPosition.y + this.arrowOffsetY,
+            0,
+        );
+
+        // 获取箭上的脚本
+        const arrow = arrowNode.getComponent(Demo1_Arrow);
+
+        if (!arrow) {
+            console.error('[Demo1] 箭矢预制体根节点缺少 Demo1_Arrow 组件。');
+            arrowNode.destroy();
+            return;
+        }
+        // 调用脚本的 射箭方法
+        arrow.launch(this.facing, 0,900);
     }
 
     /**
