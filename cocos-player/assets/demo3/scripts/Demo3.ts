@@ -45,8 +45,8 @@ const ARENA_MARGIN = 60;
  * Demo3 的玩家控制器。在 demo2 那套「冷却驱动 + 扇形齐射 + 对象池」之上，
  * 为 BOSS 战补了三件事：
  *
- * 1. **自动锁敌**：BOSS 是会跑的目标，纯横向射击根本打不着。
- *    出箭方向默认取"指向 BOSS 的向量"，没有 BOSS 时退回朝向；
+ * 1. **射程内自动锁敌**：BOSS 是会跑的目标，纯横向射击根本打不着。
+ *    BOSS 进入 `attackRange` 时出箭方向取"指向 BOSS 的向量"，出了射程退回朝向水平直射；
  *    `spreadAngle` 的扇形几何原样保留，所以箭数加成依然有效。
  * 2. **玩家也有血**：挨打掉血、血条跟着掉、短时间无敌防止一轮齐射吃满伤害、
  *    血空倒地后原地满血复活（demo 不做结算，重开场景就是新一局）。
@@ -529,32 +529,39 @@ export class Demo3 extends Component implements Hurtable {
     /**
      * 算出这一帧的瞄准方向。
      *
-     * 有 BOSS 就锁 BOSS，没有就退回移动朝向——这是 BOSS 战能打中的前提。
-     * @param directionX 这一帧的水平输入，没有 BOSS 时用它决定朝向。
+     * 锁定只在射程内生效：BOSS 进了 `attackRange` 就自动指向它，出了射程退回水平朝向、
+     * 跟着人射。这样射程圈既是"打得到"的范围，也是"会自动锁"的范围，
+     * 圈外乱射不会出现"人朝左、箭却莫名拐向右边远处"的怪事。
+     * @param directionX 这一帧的水平输入，用来更新朝向；射程外也用它决定出箭方向。
      */
     private updateAim(directionX: number): void {
-        const boss = CombatRegistry.first('enemy');
-
-        if (boss) {
-            const position = this.node.position;
-            const bossPosition = boss.node.position;
-            const deltaX = bossPosition.x - position.x;
-            const deltaY = bossPosition.y - position.y;
-            const length = Math.hypot(deltaX, deltaY) || 1;
-
-            this.aimX = deltaX / length;
-            this.aimY = deltaY / length;
-        } else {
-            this.aimX = this.facing;
-            this.aimY = 0;
-        }
-
-        // 朝向只由输入决定，站着不动时保持上一次的朝向，箭照样跟着 BOSS 走。
+        // 朝向先更新：射程外的出箭方向要取"这一帧"的朝向，否则转身那一帧会慢一格。
         if (directionX !== 0) {
             this.facing = directionX > 0 ? 1 : -1;
         }
 
         this.visual?.setScale(this.facing, 1, 1);
+
+        const boss = CombatRegistry.first('enemy');
+
+        if (boss && boss.isTargetable) {
+            const position = this.node.position;
+            const bossPosition = boss.node.position;
+            const deltaX = bossPosition.x - position.x;
+            const deltaY = bossPosition.y - position.y;
+            const distance = Math.hypot(deltaX, deltaY);
+
+            // 射程内才锁敌；射程外保持水平射击，不让箭拐弯。
+            if (distance <= this.attackRange && distance > 0.001) {
+                this.aimX = deltaX / distance;
+                this.aimY = deltaY / distance;
+
+                return;
+            }
+        }
+
+        this.aimX = this.facing;
+        this.aimY = 0;
     }
 
     /** 是否正在移动（用于切 walk / idle）。 */
