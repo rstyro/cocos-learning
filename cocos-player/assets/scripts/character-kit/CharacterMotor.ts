@@ -1,13 +1,17 @@
 /**
  * CharacterMotor.ts
  * ------------------------------------------------------------
- * 角色移动与朝向模块。
+ * 移动与朝向。
  *
- * 状态机只告诉移动器“向左、向右还是停止”，不直接操作节点坐标。
- * 这样可以在不修改状态机的情况下切换：
- * - 直接坐标移动；
- * - RigidBody2D 物理移动；
- * - 后续加入跳跃、冲刺、击退等移动能力。
+ * 三个要点：
+ * 1. 朝向只改 Visual 缩放的**符号**，保留它原本的绝对缩放；
+ * 2. 屏幕边界按“节点缩放 × 视觉缩放”算，换角色改了 visualScale 也准；
+ * 3. 移动方式只有一份配置（本组件），曾经 Config 上还有一份重复字段，
+ *    出现过“改了配置没反应”，已经删掉。
+ *
+ * 边界算法刻意做了一层简化：假定视觉节点锚点居中（2D 角色几乎都是），
+ * 于是半身位 = 尺寸 × 缩放 ÷ 2。要支持偏移/非居中锚点再另外算，
+ * 不值得为少数情况让每个读代码的人先看懂四个 half 值。
  */
 
 import {
@@ -25,7 +29,7 @@ import { MovementMode } from './CharacterTypes';
 
 const { ccclass, property } = _decorator;
 
-/** 移动范围，坐标空间与角色节点自身的局部坐标一致。 */
+/** 移动范围，坐标空间是角色节点的父节点局部坐标。 */
 interface MoveBounds {
     minX: number;
     maxX: number;
@@ -35,46 +39,36 @@ interface MoveBounds {
 
 @ccclass('CharacterMotor')
 export class CharacterMotor extends Component {
-    /**
-     * 视觉节点。
-     * 推荐把 Sprite 和 Animation 放在 Visual 子节点上，
-     * 朝向翻转只修改 Visual.scale，不影响根节点的碰撞体和物理位置。
-     */
+    /** 视觉节点；翻转作用于此节点，避免影响根节点的碰撞体。 */
     @property({
         type: Node,
-        tooltip: '视觉节点；朝向翻转作用于此节点，避免影响物理碰撞体',
+        tooltip: '视觉节点；朝向翻转作用于此节点；留空则用当前节点',
     })
     public visual: Node | null = null;
 
     /** 物理模式使用的刚体；不指定时自动从当前节点获取。 */
     @property({
         type: RigidBody2D,
-        tooltip: '物理模式下使用的刚体；未指定时自动从当前节点获取',
+        tooltip: '物理模式使用的刚体；未指定时自动获取',
     })
     public body: RigidBody2D | null = null;
 
-    /** 移动模式：坐标移动或物理速度移动。 */
+    /** 移动方式：改坐标或推刚体速度。这是移动方式的唯一来源。 */
     @property({
         type: Enum(MovementMode),
-        tooltip: '移动实现方式',
+        tooltip: '移动实现方式：直接改坐标或使用 RigidBody2D',
     })
     public movementMode: MovementMode = MovementMode.Transform;
 
-    /**
-     * 是否把角色限制在父节点（通常是 Canvas）的可视区域内。
-     * 打开后角色走到画面边缘会被挡住，不会走出屏幕。
-     */
+    /** 是否把角色限制在父节点（通常是 Canvas）的可视区域内。 */
     @property({
-        tooltip: '是否把角色限制在父节点（通常是 Canvas）的可视区域内',
+        tooltip: '是否限制在父节点（通常是 Canvas）的可视区域内',
     })
     public limitToScreen = true;
 
-    /**
-     * 屏幕边缘额外留白（像素）。
-     * 数值越大，角色停下时离画面边缘越远。
-     */
+    /** 屏幕边缘额外留白（像素）。 */
     @property({
-        tooltip: '屏幕边缘额外留白（像素），越大离画面边缘越远',
+        tooltip: '屏幕边缘额外留白（像素），越大离边缘越远',
         range: [0, 300, 1],
     })
     public screenPadding = 0;
@@ -82,27 +76,38 @@ export class CharacterMotor extends Component {
     /** 当前朝向：1 右，-1 左。 */
     private facing = 1;
 
-    /** 计算好的移动范围；父节点没有 UITransform 时为 null。 */
+    /** Visual 的基准缩放（取绝对值），翻转只改符号。 */
+    private readonly baseScale = new Vec3(1, 1, 1);
+
+    /** 基准缩放是否已采样。 */
+    private baseScaleReady = false;
+
+    /** 计算好的移动范围；拿不到父节点尺寸时为 null。 */
     private bounds: MoveBounds | null = null;
 
-    /** 计算边界时父节点的尺寸，用来发现运行时的分辨率变化。 */
+    /** 算边界时用的父节点尺寸与有效缩放，用来发现尺寸/体型变化。 */
     private boundsWidth = 0;
 
     private boundsHeight = 0;
 
-    /** 缓存父节点与视觉节点的 UITransform，避免每帧 getComponent。 */
-    private parentTransform: UITransform | null = null;
+    private boundsScaleX = 0;
 
-    private visualTransform: UITransform | null = null;
+    private boundsScaleY = 0;
 
-    /** 边界计算失败时只提示一次，避免每帧刷日志。 */
-    private boundsWarningShown = false;
+    /** 缓存父节点的 UITransform，避免每帧 getComponent。 */
+    private parentUi: UITransform | null = null;
 
-    /** 复用临时向量，避免每帧 new Vec3 产生额外垃圾对象。 */
+    /** 复用的临时坐标，避免每帧 new Vec3。 */
     private readonly tempPosition = new Vec3();
 
-    /** 物理组件缺失时只警告一次，避免每帧刷日志。 */
-    private physicsWarningShown = false;
+    /** 击退剩余位移（像素）。 */
+    private recoilRemain = 0;
+
+    /** 击退方向：1 右、-1 左、0 无。 */
+    private recoilDirection = 0;
+
+    /** 绑定失败只提示一次，避免每帧刷日志。 */
+    private warned = false;
 
     protected onLoad(): void {
         if (!this.visual) {
@@ -113,9 +118,10 @@ export class CharacterMotor extends Component {
             this.body = this.getComponent(RigidBody2D);
         }
 
+        this.refreshVisualScale();
         this.refreshBounds();
 
-        // 出生点如果落在画面外，开局先拉回边界内。
+        // 出生点在画面外时先拉回来。
         this.node.getPosition(this.tempPosition);
         this.clampPosition(this.tempPosition);
         this.node.setPosition(this.tempPosition);
@@ -127,24 +133,70 @@ export class CharacterMotor extends Component {
     }
 
     /**
-     * 设置角色朝向。
-     * @param direction 水平方向，只处理 -1 和 1；0 不改变朝向。
+     * 重新采样视觉节点的基准缩放。
+     *
+     * 换角色会改根节点缩放（visualScale），此时必须调用，
+     * 否则下一次翻转会把新的体型又抹成 ±1。
+     */
+    public refreshVisualScale(): void {
+        const scale = (this.visual ?? this.node).scale;
+
+        this.baseScale.set(
+            Math.abs(scale.x) || 1,
+            Math.abs(scale.y) || 1,
+            Math.abs(scale.z) || 1,
+        );
+        this.baseScaleReady = true;
+    }
+
+    /**
+     * 设置朝向。
+     * @param direction 水平方向；只取符号，0 不改变朝向。
      */
     public setFacing(direction: number): void {
-        if (direction === 0 || direction === this.facing) {
+        if (direction === 0) {
             return;
         }
 
-        this.facing = direction;
+        const next = direction > 0 ? 1 : -1;
 
-        // 横向翻转视觉节点。Cocos 中 scale.x 为负数时，图片会左右镜像。
-        this.visual?.setScale(direction, 1, 1);
+        if (next === this.facing) {
+            return;
+        }
+
+        this.facing = next;
+
+        if (!this.baseScaleReady) {
+            this.refreshVisualScale();
+        }
+
+        // 只改符号，保留 Visual 原本的缩放绝对值。
+        (this.visual ?? this.node).setScale(
+            this.baseScale.x * next,
+            this.baseScale.y,
+            this.baseScale.z,
+        );
+    }
+
+    /**
+     * 按当前朝向立刻重刷一次镜像。
+     *
+     * 换美术（改 visual 或改体型缩放）之后必须调用：
+     * 那一瞬间缩放会被写成正数，而 facing 已经记住方向，setFacing 会去重不再翻转，
+     * 结果就是“只有一边朝错”。
+     */
+    public applyFacingNow(): void {
+        this.refreshVisualScale();
+
+        const target = this.visual ?? this.node;
+
+        target.setScale(this.baseScale.x * this.facing, this.baseScale.y, this.baseScale.z);
     }
 
     /**
      * 执行二维移动。
-     * @param moveX 水平方向：-1 左、0 无输入、1 右。
-     * @param moveY 垂直方向：-1 下、0 无输入、1 上。
+     * @param moveX 水平方向：-1 左、0 无、1 右。
+     * @param moveY 垂直方向：-1 下、0 无、1 上。
      * @param dt 帧间隔，单位秒。
      * @param speed 移动速度。
      */
@@ -158,60 +210,95 @@ export class CharacterMotor extends Component {
             return;
         }
 
-        // 斜向移动时向量长度会变成 sqrt(2)，这里归一化，避免斜向速度变快。
-        const length = Math.hypot(moveX, moveY);
+        // 斜向要归一化，否则 √2 倍速。
+        let x = moveX;
+        let y = moveY;
+        const length = Math.hypot(x, y);
+
         if (length > 1) {
-            moveX /= length;
-            moveY /= length;
+            x /= length;
+            y /= length;
         }
 
-        // 只有存在水平输入时才翻转角色；纯上下移动保持当前朝向。
-        if (moveX !== 0) {
-            this.setFacing(moveX);
+        // 只有水平输入才翻转；纯上下移动保持朝向。
+        if (x !== 0) {
+            this.setFacing(x);
         }
 
         if (this.movementMode === MovementMode.Physics) {
-            this.moveByPhysics(moveX, moveY, speed);
+            this.moveByPhysics(x, y, speed);
             return;
         }
 
-        this.moveByTransform(moveX, moveY, dt, speed);
+        this.node.getPosition(this.tempPosition);
+        this.tempPosition.x += x * speed * dt;
+        this.tempPosition.y += y * speed * dt;
+        this.clampPosition(this.tempPosition);
+        this.node.setPosition(this.tempPosition);
     }
 
-    /**
-     * 停止水平速度。
-     * 物理模式下只把 X 速度清零；如果当前没有垂直输入，则同时停止 Y 速度。
-     * 若后续接入重力/跳跃，可在垂直输入为 0 时保留刚体原有 Y 速度。
-     */
+    /** 停止水平速度；Transform 模式没有持续速度，是空操作。 */
     public stopHorizontal(): void {
         if (this.movementMode !== MovementMode.Physics || !this.body) {
             return;
         }
 
-        const velocity = this.body.linearVelocity;
-        this.body.linearVelocity = new Vec2(0, velocity.y);
-    }
-
-    /** 直接修改节点坐标的移动方式。 */
-    private moveByTransform(
-        moveX: number,
-        moveY: number,
-        dt: number,
-        speed: number,
-    ): void {
-        // 先读取当前坐标，再修改 X/Y，最后写回节点。
-        this.node.getPosition(this.tempPosition);
-        this.tempPosition.x += moveX * speed * dt;
-        this.tempPosition.y += moveY * speed * dt;
-
-        // 越界就把坐标夹回可视区域，角色因此停在画面边缘。
-        this.clampPosition(this.tempPosition);
-        this.node.setPosition(this.tempPosition);
+        this.body.linearVelocity = new Vec2(0, this.body.linearVelocity.y);
     }
 
     /**
-     * 物理模式下节点坐标由刚体驱动，这里在物理步进之后再夹一次边界。
-     * 撞到边界时顺手把水平速度清零，避免刚体一直顶着边界抖动。
+     * 施加一次击退。
+     *
+     * 击退不改速度、不改移动逻辑，只是在 update 里额外推一段固定距离，
+     * 所以它和 AI 的追击不会互相打断——被打的人会先被推一下，然后继续走。
+     * @param direction 方向：正为右、负为左、0 无效。
+     * @param distance 推开的距离（像素）。
+     */
+    public applyRecoil(direction: number, distance = 12): void {
+        const sign = direction === 0 ? 0 : direction > 0 ? 1 : -1;
+
+        if (sign === 0 || distance <= 0) {
+            return;
+        }
+
+        this.recoilDirection = sign;
+        this.recoilRemain = distance;
+    }
+
+    /**
+     * 处理击退位移。
+     * @param dt 帧间隔，单位秒。
+     */
+    protected update(dt: number): void {
+        if (this.recoilRemain <= 0 || this.recoilDirection === 0) {
+            return;
+        }
+
+        // 固定 240 像素/秒：击退是“一下一下”的，不是慢慢滑走。
+        const step = Math.min(this.recoilRemain, 240 * dt);
+
+        this.recoilRemain -= step;
+
+        this.node.getPosition(this.tempPosition);
+        this.tempPosition.x += this.recoilDirection * step;
+        this.clampPosition(this.tempPosition);
+        this.node.setPosition(this.tempPosition);
+
+        if (this.recoilRemain <= 0) {
+            this.recoilDirection = 0;
+        }
+    }
+
+    /** 重新计算边界；改了分辨率、Canvas 尺寸或角色缩放后调用。 */
+    public refreshBounds(): void {
+        this.bounds = this.limitToScreen ? this.computeBounds() : null;
+    }
+
+    /**
+     * 物理模式下坐标由刚体驱动，这里在物理步进后兜底夹一次边界。
+     *
+     * 注意：直接改节点坐标属于纠偏手段；要严格物理正确，
+     * 应该把边界做成静态碰撞体，让刚体自己撞停。
      */
     protected lateUpdate(): void {
         if (!this.limitToScreen || this.movementMode !== MovementMode.Physics) {
@@ -230,46 +317,44 @@ export class CharacterMotor extends Component {
         }
     }
 
-    /** 重新计算可视区域边界；改了分辨率或 Canvas 尺寸后可以手动调用。 */
-    public refreshBounds(): void {
-        this.bounds = this.limitToScreen ? this.computeBounds() : null;
-    }
-
     /**
-     * 按父节点（通常是 Canvas）的可视矩形算出角色中心可到达的范围。
-     * 计算时会扣掉角色自身占的半个身位，所以贴边时不会露出半个身子。
-     * @returns 移动范围；父节点信息不可用时返回 null。
+     * 按父节点可视矩形算出角色中心的可达范围。
+     * @returns 移动范围；尺寸不可用时 null。
      */
     private computeBounds(): MoveBounds | null {
         const parent = this.node.parent;
 
-        if (!this.parentTransform) {
-            this.parentTransform = parent ? parent.getComponent(UITransform) : null;
+        // 父节点被换掉时缓存失效。
+        if (this.parentUi && this.parentUi.node !== parent) {
+            this.parentUi = null;
         }
 
-        const parentTransform = this.parentTransform;
+        if (!this.parentUi) {
+            this.parentUi = parent ? parent.getComponent(UITransform) : null;
+        }
+
+        const parentUi = this.parentUi;
 
         let width = 0;
         let height = 0;
         let anchorX = 0.5;
         let anchorY = 0.5;
 
-        if (parentTransform) {
-            width = parentTransform.contentSize.width;
-            height = parentTransform.contentSize.height;
-            anchorX = parentTransform.anchorPoint.x;
-            anchorY = parentTransform.anchorPoint.y;
+        if (parentUi) {
+            width = parentUi.contentSize.width;
+            height = parentUi.contentSize.height;
+            anchorX = parentUi.anchorPoint.x;
+            anchorY = parentUi.anchorPoint.y;
         } else {
-            // 父节点不是 UI 节点时退回屏幕可视尺寸，避免完全失去限制。
             const size = view.getVisibleSize();
             width = size.width;
             height = size.height;
 
-            if (!this.boundsWarningShown) {
+            if (!this.warned) {
                 console.warn(
-                    '[CharacterMotor] 父节点没有 UITransform，改用屏幕可视尺寸作为移动边界。',
+                    '[CharacterMotor] 父节点没有 UITransform，改用屏幕可视尺寸作为边界。',
                 );
-                this.boundsWarningShown = true;
+                this.warned = true;
             }
         }
 
@@ -277,64 +362,55 @@ export class CharacterMotor extends Component {
             return null;
         }
 
-        // 父节点局部坐标下的可视范围。
-        const parentMinX = -width * anchorX;
-        const parentMaxX = width * (1 - anchorX);
-        const parentMinY = -height * anchorY;
-        const parentMaxY = height * (1 - anchorY);
+        // 角色半身位：视觉尺寸 × 有效缩放 ÷ 2（假定锚点居中）。
+        const visual = this.visual ?? this.node;
+        const visualUi = visual.getComponent(UITransform);
+        const scaleX = this.effectiveScaleX();
+        const scaleY = this.effectiveScaleY();
+        const halfWidth = visualUi ? (visualUi.contentSize.width * scaleX) / 2 : 0;
+        const halfHeight = visualUi ? (visualUi.contentSize.height * scaleY) / 2 : 0;
 
-        // 角色自身占的半宽/半高，按视觉节点的尺寸、锚点和缩放换算。
-        const visualNode = this.visual ?? this.node;
-
-        if (!this.visualTransform) {
-            this.visualTransform = visualNode.getComponent(UITransform);
-        }
-
-        const visualTransform = this.visualTransform;
-
-        let halfLeft = 0;
-        let halfRight = 0;
-        let halfBottom = 0;
-        let halfTop = 0;
-
-        if (visualTransform) {
-            const visualWidth =
-                visualTransform.contentSize.width * Math.abs(visualNode.scale.x);
-            const visualHeight =
-                visualTransform.contentSize.height * Math.abs(visualNode.scale.y);
-            const visualAnchorX = visualTransform.anchorPoint.x;
-            const visualAnchorY = visualTransform.anchorPoint.y;
-            const offsetX = visualNode.position.x;
-            const offsetY = visualNode.position.y;
-
-            halfLeft = visualWidth * visualAnchorX + offsetX;
-            halfRight = visualWidth * (1 - visualAnchorX) - offsetX;
-            halfBottom = visualHeight * visualAnchorY + offsetY;
-            halfTop = visualHeight * (1 - visualAnchorY) - offsetY;
-        }
-
-        const minX = parentMinX + halfLeft + this.screenPadding;
-        const maxX = parentMaxX - halfRight - this.screenPadding;
-        const minY = parentMinY + halfBottom + this.screenPadding;
-        const maxY = parentMaxY - halfTop - this.screenPadding;
-
-        // 留白给得过大时上下限会反过来，这里退化成“钉在正中”。
-        const centerX = (parentMinX + parentMaxX) * 0.5;
-        const centerY = (parentMinY + parentMaxY) * 0.5;
+        const padding = this.screenPadding;
 
         this.boundsWidth = width;
         this.boundsHeight = height;
+        this.boundsScaleX = scaleX;
+        this.boundsScaleY = scaleY;
 
         return {
-            minX: minX <= maxX ? minX : centerX,
-            maxX: minX <= maxX ? maxX : centerX,
-            minY: minY <= maxY ? minY : centerY,
-            maxY: minY <= maxY ? maxY : centerY,
+            minX: -width * anchorX + halfWidth + padding,
+            maxX: width * (1 - anchorX) - halfWidth - padding,
+            minY: -height * anchorY + halfHeight + padding,
+            maxY: height * (1 - anchorY) - halfHeight - padding,
         };
     }
 
+    /** 有效水平缩放：根节点缩放 × 视觉节点缩放。 */
+    private effectiveScaleX(): number {
+        const nodeScale = Math.abs(this.node.scale.x) || 1;
+        const visual = this.visual;
+
+        if (!visual || visual === this.node) {
+            return nodeScale;
+        }
+
+        return nodeScale * (Math.abs(visual.scale.x) || 1);
+    }
+
+    /** 有效垂直缩放：根节点缩放 × 视觉节点缩放。 */
+    private effectiveScaleY(): number {
+        const nodeScale = Math.abs(this.node.scale.y) || 1;
+        const visual = this.visual;
+
+        if (!visual || visual === this.node) {
+            return nodeScale;
+        }
+
+        return nodeScale * (Math.abs(visual.scale.y) || 1);
+    }
+
     /**
-     * 把坐标夹进可视区域。
+     * 把坐标夹进可达范围。
      * @param position 待修正的坐标，原地修改。
      */
     private clampPosition(position: Vec3): void {
@@ -342,14 +418,16 @@ export class CharacterMotor extends Component {
             return;
         }
 
-        // 运行时才打开限制、或画布尺寸变了（不同分辨率），这里补算一次。
-        const parentSize = this.parentTransform?.contentSize;
-        const sizeChanged =
+        // 分辨率变了、换角色改了体型，都要重算一次。
+        const parentSize = this.parentUi?.contentSize;
+        const restartNeeded =
             !!parentSize &&
             (parentSize.width !== this.boundsWidth ||
-                parentSize.height !== this.boundsHeight);
+                parentSize.height !== this.boundsHeight ||
+                this.boundsScaleX !== this.effectiveScaleX() ||
+                this.boundsScaleY !== this.effectiveScaleY());
 
-        if (!this.bounds || sizeChanged) {
+        if (!this.bounds || restartNeeded) {
             this.refreshBounds();
         }
 
@@ -363,26 +441,24 @@ export class CharacterMotor extends Component {
         position.y = Math.min(bounds.maxY, Math.max(bounds.minY, position.y));
     }
 
-    /** 使用刚体速度的移动方式。 */
-    private moveByPhysics(
-        moveX: number,
-        moveY: number,
-        speed: number,
-    ): void {
+    /**
+     * 用刚体速度移动。
+     * @param moveX 水平方向。
+     * @param moveY 垂直方向。
+     * @param speed 移动速度。
+     */
+    private moveByPhysics(moveX: number, moveY: number, speed: number): void {
         if (!this.body) {
-            if (!this.physicsWarningShown) {
-                console.warn(
-                    '[CharacterMotor] 已选择 Physics 模式，但未找到 RigidBody2D。',
-                );
-                this.physicsWarningShown = true;
+            if (!this.warned) {
+                console.warn('[CharacterMotor] 选了 Physics 模式但没找到 RigidBody2D。');
+                this.warned = true;
             }
             return;
         }
 
-        const velocity = this.body.linearVelocity;
+        // 没有垂直输入时保留原 Y 速度，方便重力和跳跃继续生效。
+        const nextY = moveY !== 0 ? moveY * speed : this.body.linearVelocity.y;
 
-        // 有垂直输入时覆盖 Y 速度；没有垂直输入时保留原 Y 速度，便于重力和跳跃继续生效。
-        const nextY = moveY !== 0 ? moveY * speed : velocity.y;
         this.body.linearVelocity = new Vec2(moveX * speed, nextY);
     }
 }

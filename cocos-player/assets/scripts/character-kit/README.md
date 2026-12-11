@@ -1,183 +1,172 @@
-# character-kit —— 可直接复用的 2D 角色控制模块
+# 自动战斗角色框架（三层）
 
-一套自己写的 2D 角色控制：状态机 + 键盘输入 + 移动/翻转 + 序列帧动画 + 可插拔能力（放箭、挥剑判定等）+ 多角色切换与换人接口。
+面向「两队自动战斗」的结构：**表现层只管动，战斗层只管生死，职业脚本管决策**。
 
-特点：**核心代码里没有任何"弓箭""剑"之类的具体战斗字眼**，战斗表现全部走能力插槽，所以整个 `character-kit` 目录可以原样复制到别的项目，只改 `CharacterRoster.ts` 一张表就能跑。
+```
+assets/scripts/
+├── character-kit/     表现层：走、放动画、切状态。不认识阵营与 HP
+├── combat-kit/        战斗层：阵营、血量、索敌、判定胜负
+├── characters/        职业：每个职业一份脚本 + 攻击方式
+└── battle/            演示：阵容模板、单位工厂、占位美术、结算
+```
+
+依赖方向是单向的：
+
+```
+characters  ──►  character-kit
+     └────────►  combat-kit
+
+combat-kit  ──►  character-kit（只调用 die / notifyDamaged）
+character-kit ──►  谁都不依赖
+```
+
+`character-kit` 单独拷到任何项目都能跑；`combat-kit` 可以单独给塔防、回合制用。
 
 ---
 
-## 1. 目录结构
+## 一、一个单位由什么组成
 
-```
-character-kit/
-├── CharacterTypes.ts               状态名、移动模式、输入接口、上下文接口
-├── CharacterConfig.ts              挂在角色上的配置组件（剪辑、速度、攻击节奏）
-├── CharacterProfile.ts             单个角色的数据描述（interface）
-├── CharacterRoster.ts              ★ 角色数据表：唯一需要按项目改的文件
-├── KeyboardCharacterInput.ts       键盘输入 → moveX / moveY / 攻击信号
-├── CharacterMotor.ts               移动、朝向翻转、物理/Transform 两种模式
-├── CharacterAnimationController.ts 动画播放、剪辑切换、结束回调
-├── CharacterAbility.ts             能力基类：三个攻击钩子
-├── CharacterState.ts               状态基类
-├── CharacterStateMachine.ts        状态机
-├── CharacterController.ts          总控制器：装配组件、应用角色数据、驱动状态机
-├── states/
-│   ├── IdleState.ts
-│   ├── WalkState.ts
-│   └── AttackState.ts
-└── abilities/
-    ├── ArrowLauncher.ts            弓箭能力（可删）
-    └── ArrowProjectile.ts          飞行箭矢（可删）
-```
-
----
-
-## 2. 核心设计：能力插槽
-
-这是整套模块能做到"弓箭手射箭、剑士不射箭"而不写一个 `if` 的关键。
-
-状态机在攻击动作的三个固定时间点广播钩子，谁在听谁就动：
-
-| 钩子 | 触发时机 | 弓箭手的用法 |
+| 组件 | 层 | 作用 |
 | --- | --- | --- |
-| `onAttackBegin` | 进入攻击状态 | 把箭搭到弓上（显示待发箭节点） |
-| `onAttackRelease` | 攻击进行到 `attackReleaseTime` 秒 | 生成箭矢，按朝向飞出 |
-| `onAttackEnd` | 攻击结束或被中断 | 收起待发箭（幂等） |
+| `CombatUnit` | 战斗 | 阵营、HP、攻击力、攻速、射程、死亡 |
+| `CharacterConfig` | 表现 | 播什么剪辑、攻击生效帧在哪 |
+| `CharacterMotor` | 表现 | 位移、朝向翻转、边界 |
+| `CharacterAnimationController` | 表现 | 播动画、广播「播完了」 |
+| `CharacterBehavior` 子类 | 职业 | 索敌、走位、出手（**每职业一份**） |
+| `CharacterController` | 表现 | 总装，每帧驱动状态机与职业脚本 |
 
-一个能力在某角色身上是否生效，由数据表决定：
-
-```ts
-// CharacterRoster.ts
-{ key: 'archer', abilities: ['arrow'], ... }   // 弓箭手：启用
-{ key: 'knight', abilities: [],       ... }   // 剑士：全部关闭
-```
-
-切换角色时 `CharacterController` 会遍历节点上所有 `CharacterAbility`，`abilityKey` 命中就 `enabled = true`，否则 `enabled = false`。被 disable 的组件不参与任何生命周期，自然不会误放箭。
-
-> 为什么用字符串 `abilityKey` 而不是类名？因为构建压缩后类名会被改，字符串不会。
+组件添加顺序：`CombatUnit` → 表现三件套 → 职业脚本 → `CharacterController`。
+控制器 `onLoad` 时就要绑定行为和单位，所以它必须最后加。
 
 ---
 
-## 3. 复用到新项目的步骤
+## 二、加一个职业
 
-1. **复制目录**：把 `assets/scripts/character-kit/` 整个（含所有 `.ts.meta`）拷到新项目的 `assets/scripts/` 下。带 `.meta` 一起拷，uuid 就不会变。
-2. **准备动画剪辑**：给角色的 `Visual` 节点加 `cc.Animation`，把 idle / walk / attack 剪辑拖进它的「剪辑列表」。`CharacterController` 是按**剪辑名**去这个列表里找的。
-3. **搭预制体**：在角色根节点上挂这几个组件——
-   - `CharacterConfig`（填三个剪辑，或留空让控制器按角色表填）
-   - `CharacterMotor`（拖入 `Visual` 作为翻转目标；自带屏幕边界限制）
-   - `CharacterAnimationController`（拖入同一个 `Animation`）
-   - `KeyboardCharacterInput`
-   - `CharacterController`（把上面几个拖进去）
-   - 需要放箭的角色再加 `ArrowLauncher`
-4. **改角色表**：编辑 `CharacterRoster.ts`，每个角色填 `key / displayName / 剪辑名 / speed / attackDuration / attackReleaseTime / abilities / visualScale`。
-5. **接换人 UI**（可选）：场景里任意脚本调 `controller.switchCharacter(profile)` 即可，加载失败会 reject。本项目的 `assets/scripts/ui/CharacterTabs.ts` 是一个参考实现（tab 顺序 = 角色表顺序）。
+三步，不动框架任何代码。
 
-只用近战角色时，把 `abilities/` 目录和 `index.ts` 里最后两行导出删掉即可，其它文件不用动。
-
----
-
-## 4. 新增一个角色
-
-只改 `CharacterRoster.ts`，往数组里加一项：
+**1. 写脚本**（放在 `characters/`）
 
 ```ts
-{
-    key: 'shaman',
-    displayName: '巫医',
-    idleClipPath: 'shaman_idle',
-    walkClipPath: 'shaman_walk',
-    attackClipPath: 'shaman_attack',
-    speed: 220,
-    attackDuration: 0.9,
-    attackReleaseTime: 0.4,
-    abilities: [],
-    visualScale: 0.5,
-},
-```
+@ccclass('MageBehavior')
+export class MageBehavior extends CombatBehaviorBase {
+    protected onSetup(): void {
+        this.strategy = 'farthest';   // 专打后排
+    }
 
-再把三个剪辑加进 `Visual` 的动画剪辑列表，换个 tab 按钮就完事。状态机、输入、移动、动画代码一行都不用改。
-
-> `idleClipPath` 填 `'shaman_idle'` 或 `'player/sharman/shaman_idle'` 都行：控制器只取最后一段作为剪辑名去剪辑列表里找，找不到才会把它当 `assets/resources` 下的路径去 `resources.load`。
-
----
-
-## 5. 新增一种能力（以剑士挥剑判定为例）
-
-```ts
-import { _decorator } from 'cc';
-import { CharacterAbility } from '../CharacterAbility';
-import type { ICharacterContext } from '../CharacterTypes';
-
-const { ccclass } = _decorator;
-
-@ccclass('MeleeSlash')
-export class MeleeSlash extends CharacterAbility {
-    /** 必须和角色表 abilities 里的字符串一致 */
-    public readonly abilityKey = 'melee';
-
-    /** 攻击生效瞬间：开一个判定框，命中范围内的敌人 */
-    public onAttackRelease(context: ICharacterContext): void {
-        // 例如： PhysicsSystem2D 查询一个圆，或用触发器节点开关
-        console.log('挥剑判定，朝向', context.motor.currentFacing);
+    protected onAttackHit(target: CombatUnit, phaseIndex: number): void {
+        target.takeDamage(this.unit.attack, this.unit);
+        // 想放范围法术就用 this.unit.battle.getEnemies(this.unit)
     }
 }
 ```
 
-然后把剑士的 `abilities` 改成 `['melee']`。状态机不需要认识 `MeleeSlash`，`AttackState` 也不用改。
+`CombatBehaviorBase` 已经给了：冷却计时、索敌、追到射程内、停步、出手、生效帧结算。
+子类只需要回答「打谁」和「打中之后发生什么」。
+
+想改**走位**（比如远程挨近了要后撤），重写 `updatePosition(target, distance, dt)` 就够了。
+它只决定这一帧往哪挪，伤害判定仍然由基类统一处理——弓箭手的风筝就是这么加的，
+`onAttackHit()` 一行没动。
+
+**2. 配数值**：在预制体（或演示里的职业表）填 `maxHp / attack / attackInterval / range / moveSpeed`。
+
+**3. 想加独特机制**（冲刺、吟唱、二阶段）就在脚本里 `this.controller.registerState('cast', () => new CastState())`，
+状态名自己定，框架不认识它也没关系。
 
 ---
 
-## 6. 角色表字段说明
+## 三、三种攻击方式怎么写
 
-| 字段 | 说明 |
-| --- | --- |
-| `key` | 唯一标识，切换、存档用它 |
-| `displayName` | 显示名，可同步到 tab 文字 |
-| `idleClipPath / walkClipPath / attackClipPath` | 剪辑标识；`null` 表示沿用预制体上已配好的剪辑 |
-| `speed` | 移动速度，单位是节点坐标/秒 |
-| `attackDuration` | 攻击兜底时长（秒）。正常情况下以动画 FINISHED 事件为准，这里只防卡死 |
-| `attackReleaseTime` | 攻击"生效瞬间"（秒），从攻击动画开头算；远程填松手帧，近战填砍到位帧 |
-| `abilities` | 启用的能力 `abilityKey` 列表，空数组 = 纯近战 |
-| `visualScale` | 根节点缩放，用来对齐不同尺寸贴图的视觉身高 |
-
----
-
-## 7. 攻速与箭数（可实时调）
-
-两个参数是运行时可改的，改完下一发攻击就生效：
-
-| 参数 | 位置 | 含义 |
+| 职业 | 做法 | 为什么这样写 |
 | --- | --- | --- |
-| `attackSpeedScale` | `CharacterConfig` | 攻速倍率。1 = 原速，2 = 动作、放箭时机、收招全部快一倍（攻击动画播放速度同步加速） |
-| `arrowsPerShot` | `ArrowLauncher` | 每次攻击射几支箭，1 = 单发 |
-| `spreadAngle` | `ArrowLauncher` | 多发时的总散射角度，3 发 + 20 度 = -10 / 0 / +10 度 |
+| 剑士 | 生效帧直接 `takeDamage`，扫射程内所有敌人 | 近战命中判定就是「现在、范围内」 |
+| 弓箭手 | 生效帧 `ArrowProjectile.spawn(...)`，命中时才结算；冷却中敌人贴近就后撤 | 箭在飞是玩法：目标可能中途死掉；后撤只改走位，不改结算 |
+| 刺客 | 只打最近的，靠移速贴身；`dashRange` 填 0 就是纯走位 | 跨排补刀会让开场变成“秒对面后排”，节奏直接崩 |
 
-`attackDuration`、`attackReleaseTime` 这两个时间**始终按剪辑内时间理解**：`AttackState` 会把真实经过时间乘上攻速再和它们比较，所以调攻速不需要改这两个秒数。
-
-想集中在一处调，可以用 `assets/scripts/ui/CombatTuner.ts`（调试面板，可整个删除）。它自己**不创建任何节点**，面板在编辑器里搭普通 UI，然后把四个 EditBox 拖进组件的 `arrowsInput / spreadInput / speedInput / moveInput` 即可：箭数 / 散射角 / 攻速 / 移速，边输入边生效，失焦会把越界值纠正回合法范围。移速填 0 表示跟随角色表（换人时用该角色自己的速度），填大于 0 就固定成这个值。
+差别全在 `onAttackHit()` 里，公共流程一行都不用改。
 
 ---
 
-## 8. 走不出屏幕（移动边界）
+## 四、事件
 
-`CharacterMotor` 自带边界限制，默认开启，不用写代码：
+表现层：`controller.events`
 
-| 属性 | 含义 |
+| 事件 | 时机 |
 | --- | --- |
-| `limitToScreen` | 是否把角色限制在父节点（`Canvas`）的可视矩形内，默认 `true` |
-| `screenPadding` | 边缘额外留白（像素），想让人物离边框远一点就调大 |
+| `StateChanged` | 状态切换（`from` 首次为 null） |
+| `AttackBegin` | 进入攻击动作 |
+| `AttackRelease` | 生效帧，多段攻击按段触发，带 `phaseIndex` |
+| `AttackEnd` | 攻击收招或被中断 |
 
-实现方式：`onLoad` 用父节点的 `UITransform` 算出可视矩形（720×1280 就是 x ∈ [-360, 360]、y ∈ [-640, 640]），再扣掉 `Visual` 自己占的半个身位，得到角色**中心点**能到的范围；`Transform` 模式在移动时夹住坐标，`Physics` 模式在 `lateUpdate` 里夹一次并清零水平速度。`Canvas` 尺寸变化（不同分辨率）会自动重算，想手动刷就调 `refreshBounds()`。
+战斗层：`unit.events` / `battle.events`
 
-要限制成非屏幕区域（比如只能在地面那条带里走），改 `computeBounds()` 里的那四个上下限即可，别在状态机里判。
+| 事件 | 时机 |
+| --- | --- |
+| `Damaged` | 受伤，带 `amount / remain / source` |
+| `Died` | 死亡 |
+| `BattleEnd` | 一方全灭，带 `winner`（平局为 null） |
+
+接血条、飘字、音效都挂在这两个通道上，不要去改职业脚本。
 
 ---
 
-## 9. 常见坑
+## 五、跑起来
 
-- **剪辑找不到**：`resources` 包只包含 `assets/resources` 下的资源。剪辑放在 `assets/animations` 时必须登记进 `Visual` 的 `Animation` 剪辑列表，否则运行时报 `Bundle resources doesn't contain ...`。报错日志里会打印当前列表已有的剪辑名，可直接对照。
-- **攻击动画不结束**：attack 剪辑的 `Wrap Mode` 必须是 `Once`，`Loop` 会永远收不到 FINISHED，只能靠 `attackDuration` 兜底。
-- **序列帧播放速度**：在动画编辑器里调 `Sample`（每秒帧数），例如 8 帧 / 0.625 秒 = `Sample = 12.8`，或用 `Sample = 8` 得 1 秒。
-- **不要给 `Visual` 加 position 轨道**：位置由 `CharacterMotor` 管，动画也改位置会互相打架。
-- **换人后体型突变**：给每个角色配不同的 `visualScale`。
-- **预制体里残留旧字段**：从旧版本升级上来的 `Player.prefab` 可能还存着 `arrows`、`hasRangedAttack`、`arrowReleaseTime` 这些已删除的序列化字段。Cocos 会直接忽略它们，不影响运行，重新保存一次预制体即会清掉。
+1. 新建 2D 场景（自带 Canvas + Camera）。
+2. 在 Canvas 下建一个空节点，挂 `BattleDemo`。
+3. 运行：两队各 3 个职业互相追杀，一方全灭后在控制台打印结算。
+
+`BattleDemo` 用代码建单位，是为了把「一个单位需要哪些组件」写在明处；
+接口稳定后把 `spawnUnit()` 换成 `instantiate(prefab)` 即可，三层代码都不用改。
+
+打起来之后能看到三层各自的东西：
+
+| 现象 | 来自哪里 | 怎么调 |
+| --- | --- | --- |
+| 身体闪白 0.08 秒 | `UnitView.flash()` | 改 `FLASH_DURATION` |
+| 被打退 12 像素 | `CharacterMotor.applyRecoil()` | 改 `HitFeedback.knockbackDistance` |
+| 冒 `-16` 伤害数字 | `DamagePop.spawn()` | 改颜色/字号，或关掉 `showDamageNumber` |
+| 一方全灭弹「X 队胜 · 点击重开」 | `BattleDemo.showResult()` | 改 `autoRestartDelay` 可自动重开 |
+
+击退写在 `CharacterMotor` 里而不是写进职业脚本，是因为它属于「位置」这件事：
+AI 只管走向目标，被推一下不该打断追击逻辑，两者叠加执行。
+伤害数字挂在战场节点而不是单位节点上，否则会跟着单位一起漂移。
+
+### 从占位方块换成真角色
+
+单位结构已经收进 `UnitFactory`，换成美术只有两步：
+
+1. 做一个单位预制体，组件顺序照这个来（**顺序不能换**，控制器要在最后）：
+   `CombatUnit → CharacterConfig → CharacterMotor → CharacterAnimationController → 职业脚本 → CharacterController`。
+2. 把预制体拖进 `UnitEntry.prefab`，并把同一条的 `placeholderArt` 关掉（否则方块会盖住 Sprite）。
+
+`UnitEntry` 就是阵容表：一条一个职业，数值和预制体写在同一条里。`BattleDemo.entries` 留空时用 `BUILTIN_ENTRIES`。
+
+预制体如果已有 `CharacterController`，工厂只检查不缺组件、不做二次绑定——因为重新绑定会让职业脚本重复订阅攻击事件，伤害翻倍。
+
+---
+
+## 六、设计上刻意不做的事
+
+- **不做「换角色」**：自动战斗只有生成与死亡，没有换人。旧的角色表与切换逻辑已删除。
+- **不做网格/寻路**：横版一对一追击，`moveToward` 就够了；上战棋再引入寻路。
+- **不做对象池**：箭矢目前即时销毁，量大时在战斗层接管（`ArrowProjectile.spawn` 是唯一入口）。
+- **不做技能系统**：现在「技能」就是职业脚本里的一个分支；等有三个以上职业共用同一套技能数据再抽象。
+- **不做存档**：单位是纯运行时对象，序列化交给项目。
+
+---
+
+## 七、下一步建议（按性价比排序）
+
+1. **把三个职业做成预制体资产**：结构路径已经打通（`UnitEntry.prefab` + `UnitFactory`），只差在编辑器里拖出三个 Prefab。
+2. **出生与死亡动画**：`DeadState` 已接 `deathClip`，配好剪辑即可；出生可以加一个 0.3 秒的落地缩放进场。
+3. **数值表外置**：`BUILTIN_ENTRIES` 里的数值可以搬到 JSON / 表格，方便策划反复调。
+4. **对象池**：箭矢目前即时销毁，量大时在 `ArrowProjectile.spawn` 这个唯一入口接池子。
+5. **战斗加速与暂停**：给 `CharacterController` 和箭矢加一个全局 `timeScale`，方便调参时快进。
+
+---
+
+## 八、已知限制
+
+- 旧单机 demo 的 `Player.prefab`、`Main.scene`、`ui/` 面板已随架构移除，场景里可能留下「脚本缺失」占位，删掉即可。
+- 边界算法假定视觉节点锚点居中；非居中锚点会差半个身位。
+- 没有动画剪辑时逻辑照跑，只在控制台提示一次（占位单位可以完全没有美术）。

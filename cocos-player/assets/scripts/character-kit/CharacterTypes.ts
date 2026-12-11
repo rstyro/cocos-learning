@@ -1,123 +1,109 @@
 /**
  * CharacterTypes.ts
  * ------------------------------------------------------------
- * 本文件只存放“公共类型定义”，不写具体游戏逻辑。
+ * character-kit（表现层）的全部公共契约。
  *
- * 新手可以把它理解成角色模块之间的“合同”：
- * - 状态机只认识 CharacterStateName；
- * - 输入模块必须实现 ICharacterInput；
- * - 能力模块继承 CharacterAbility（见 CharacterAbility.ts）；
- * - 各个状态通过 ICharacterContext 访问移动、动画、配置、输入和能力列表。
- *
- * 这套合同里刻意不出现“箭”“剑”这类具体战斗概念，
- * 所以整个 character-kit 目录可以直接搬到别的项目里复用。
+ * 这一层只回答三个问题：现在在做什么动作、往哪走、朝哪边看。
+ * 它不知道 HP、不知道阵营、不知道敌人是谁——那些属于 combat-kit。
  */
 
-import type { CharacterAbility } from './CharacterAbility';
+import type { EventTarget } from 'cc';
 import type { CharacterAnimationController } from './CharacterAnimationController';
 import type { CharacterConfig } from './CharacterConfig';
 import type { CharacterMotor } from './CharacterMotor';
 
-/**
- * 角色当前所处的逻辑状态。
- *
- * 注意：这里的状态是“游戏逻辑状态”，不一定和动画剪辑一一对应。
- * 例如攻击状态可能播放 attack 动画，也可能在攻击中叠加移动、伤害判定等逻辑。
- */
-export enum CharacterStateName {
-    /** 待机：没有移动输入时播放 idle 动画。 */
-    Idle = 'idle',
+/** 状态标识。用 string 是为了让职业脚本注册自己的状态时不必改本模块。 */
+export type CharacterStateId = string;
 
-    /** 行走：有任意方向移动输入时播放 walk 动画。 */
-    Walk = 'walk',
+/** 内置状态名。 */
+export const CharacterStateName = {
+    /** 待机。 */
+    Idle: 'idle',
 
-    /** 攻击：播放 attack 动画，默认锁定移动。 */
-    Attack = 'attack',
-}
+    /** 行走。 */
+    Walk: 'walk',
 
-/**
- * 移动实现方式。
- *
- * - Transform：直接修改节点坐标。适合没有物理碰撞、重力的简单角色。
- * - Physics：使用 RigidBody2D 的速度控制。适合需要碰撞、跳跃、重力的角色。
- */
+    /** 攻击动作进行中。 */
+    Attack: 'attack',
+
+    /** 已死亡，不再接受任何动作。 */
+    Dead: 'dead',
+} as const;
+
+/** 移动实现方式。只为 Inspector 下拉框存在，配置只认 CharacterMotor 上这一份。 */
 export enum MovementMode {
-    /** 直接修改 Node.position。 */
+    /** 直接改节点坐标。 */
     Transform = 0,
 
-    /** 通过 RigidBody2D.linearVelocity 控制移动。 */
+    /** 给 RigidBody2D 设速度。 */
     Physics = 1,
-}
-
-/**
- * 输入源接口。
- *
- * 键盘、虚拟摇杆、手柄都可以实现这个接口。
- * 状态机只依赖 moveX、moveY 和 consumeAttack()，不关心输入来自哪里。
- */
-export interface ICharacterInput {
-    /**
-     * 当前水平输入方向。
-     * - -1：向左
-     * - 0：没有水平输入
-     * - 1：向右
-     */
-    readonly moveX: number;
-
-    /**
-     * 当前垂直输入方向。
-     * - -1：向下
-     * - 0：没有垂直输入
-     * - 1：向上
-     */
-    readonly moveY: number;
-
-    /*
-     * 说明：输入缓冲的倒计时由实现类在自己的 update(dt) 里处理。
-     * 那个方法是 Cocos 生命周期、在 Component 上是 protected，
-     * 无法满足接口的 public 约束，所以不写进接口；
-     * 状态机实际需要的只有 moveX / moveY / consumeAttack()。
-     */
-
-    /**
-     * 消费一次攻击输入。
-     *
-     * “消费”的意思是：读取后立即清空攻击缓冲，避免同一个按键被重复触发。
-     * @returns 本次调用是否存在有效的攻击输入。
-     */
-    consumeAttack(): boolean;
 }
 
 /**
  * 状态机运行上下文。
  *
- * 每个状态在 enter/update/exit 时都会收到这个对象，
- * 然后通过它访问角色的配置、移动器、动画器、输入和能力列表。
+ * 刻意不含输入、能力、战斗单位：状态只关心“播什么动画、能不能走”，
+ * 决策由 CharacterBehavior 负责，战斗由 combat-kit 负责。
  */
 export interface ICharacterContext {
-    /** 当前角色的动画、速度、攻击节奏等配置。 */
+    /** 表现参数组件。 */
     readonly config: CharacterConfig;
 
-    /** 移动与朝向模块。 */
+    /** 移动组件。 */
     readonly motor: CharacterMotor;
 
-    /** 动画播放模块。 */
+    /** 动画组件。 */
     readonly animator: CharacterAnimationController;
 
-    /**
-     * 当前启用的能力列表。
-     *
-     * 状态机只负责在固定时间点逐个调用，不关心里面装的是弓箭、火球还是挥剑判定。
-     * 列表由 CharacterController 在切换角色时按角色表的 abilities 字段过滤。
-     */
-    readonly abilities: readonly CharacterAbility[];
-
-    /** 输入模块。 */
-    readonly input: ICharacterInput;
+    /** 对外事件通道。 */
+    readonly events: EventTarget;
 
     /**
-     * 请求切换角色状态。
-     * @param state 目标状态名称。
+     * 请求切换状态。
+     * @param state 目标状态名。
+     * @param force 跳过同状态去重。
      */
-    changeState(state: CharacterStateName): void;
+    changeState(state: CharacterStateId, force?: boolean): void;
+}
+
+/** 对外事件名。 */
+export const CharacterEvent = {
+    /** 状态切换完成。payload: CharacterStateChangedPayload */
+    StateChanged: 'character:state-changed',
+
+    /** 进入攻击状态。payload: CharacterAttackPayload */
+    AttackBegin: 'character:attack-begin',
+
+    /** 攻击生效帧；多段攻击按段各触发一次。payload: CharacterAttackPayload */
+    AttackRelease: 'character:attack-release',
+
+    /** 攻击动作结束或被中断。payload: CharacterAttackPayload */
+    AttackEnd: 'character:attack-end',
+} as const;
+
+/** 动画层事件名，挂在 controller.animator.events 上。 */
+export const CharacterAnimationEvent = {
+    /** 非循环动画播放完毕。payload: CharacterAnimationFinishedPayload */
+    Finished: 'character-animation:finished',
+} as const;
+
+/** 状态切换事件数据。 */
+export interface CharacterStateChangedPayload {
+    readonly from: CharacterStateId | null;
+    readonly to: CharacterStateId;
+}
+
+/** 攻击事件数据。 */
+export interface CharacterAttackPayload {
+    /** 触发事件的状态名。 */
+    readonly state: CharacterStateId;
+
+    /** 段序号，从 0 开始；单段攻击固定为 0。 */
+    readonly phaseIndex: number;
+}
+
+/** 动画播放结束事件数据。 */
+export interface CharacterAnimationFinishedPayload {
+    readonly state: CharacterStateId;
+    readonly clipName: string;
 }
